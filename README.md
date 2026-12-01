@@ -13,18 +13,11 @@ Rejaning to'liq tavsifi: [PLAN.md](PLAN.md).
 Server: Ubuntu, Docker va nginx o'rnatilgan, boshqa loyihalar ham ishlab turibdi.
 Bu loyiha ularga tegmaydi: faqat `kinobot_*` nomli konteynerlar va `kino1.neonsoft.uz` uchun alohida nginx fayli qo'shiladi.
 
-### 1.1. Loyihani serverga ko'chiring
-
-Kompyuteringizdan (`user@server` ni o'zingiznikiga almashtiring):
+### 1.1. Loyihani serverga yuklab oling
 
 ```bash
-rsync -az --exclude .env --exclude backups --exclude __pycache__ ./ user@server:/opt/kinobot/
-```
-
-Serverga kirib, papkaga o'ting:
-
-```bash
-ssh user@server
+sudo mkdir -p /opt/kinobot && sudo chown "$USER" /opt/kinobot
+git clone https://github.com/AsliddinWeb/kino1_bot.git /opt/kinobot
 cd /opt/kinobot
 ```
 
@@ -135,7 +128,7 @@ Keyin Telegramda botga `/start` yozing. Superuser sifatida `/admin` ni oching.
 
 | Nima qilish kerak | Buyruq |
 |---|---|
-| Yangi versiyani joylash | `rsync ...` (1.1) → `docker compose up -d --build` |
+| Yangi versiyani joylash | `git pull && docker compose up -d --build` |
 | Loglarni ko'rish | `docker compose logs -f --tail 100 bot` |
 | Holat | `docker compose ps` |
 | Qayta ishga tushirish | `docker compose restart bot` |
