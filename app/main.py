@@ -72,7 +72,9 @@ async def main() -> None:
     allowed = dp.resolve_used_update_types()
     webhook_mode = settings.bot_mode == "webhook"
 
-    runner = web.AppRunner(build_web_app(bot, dp, webhook_mode))
+    # access_log=None: aiohttp har so'rovni yozadi, webhook manzili esa WEBHOOK_SECRET ning o'zi —
+    # uni logga tushirmaslik kerak (healthcheck ham har 30 soniyada log to'ldirib turardi)
+    runner = web.AppRunner(build_web_app(bot, dp, webhook_mode), access_log=None)
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", 8080).start()
     log.info("Veb-server 8080 portda ishga tushdi (rejim: %s)", settings.bot_mode)
