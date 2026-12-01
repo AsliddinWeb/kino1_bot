@@ -16,9 +16,9 @@ Bu loyiha ularga tegmaydi: faqat `kinobot_*` nomli konteynerlar va `kino1.neonso
 ### 1.1. Loyihani serverga yuklab oling
 
 ```bash
-sudo mkdir -p /opt/kinobot && sudo chown "$USER" /opt/kinobot
-git clone https://github.com/AsliddinWeb/kino1_bot.git /opt/kinobot
-cd /opt/kinobot
+cd /home/projects
+git clone https://github.com/AsliddinWeb/kino1_bot.git
+cd kino1_bot
 ```
 
 ### 1.2. Telegramda tayyorlang
