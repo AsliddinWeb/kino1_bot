@@ -12,7 +12,7 @@ from redis.asyncio import Redis
 from sqlalchemy import delete, select, update
 
 from app.config import settings
-from app.db.models import Card, Payment, Plan, Setting, User
+from app.db.models import Admin, AdminPermission, Card, Payment, Plan, Setting, User
 from app.db.session import session_factory
 from app.main import build_dispatcher
 from app.services.seed import seed_defaults
@@ -51,6 +51,18 @@ def bot_in_group(chat_id: int, chat_type: str, by: int, old: str, new: str) -> U
             "old_chat_member": member(old), "new_chat_member": member(new),
         },
     })
+
+
+def group_cmd(chat_id: int, uid: int, text: str) -> Update:
+    smoke._mid += 1
+    return Update(
+        update_id=smoke._mid,
+        message=Message(
+            message_id=smoke._mid, date=datetime.now(timezone.utc), chat=Chat(id=chat_id, type="supergroup", title="G"),
+            from_user=TgUser(id=uid, is_bot=False, first_name="A"), text=text,
+            entities=[{"type": "bot_command", "offset": 0, "length": len(text.split()[0])}],
+        ),
+    )
 
 
 def migrate_message(old_id: int, new_id: int) -> Update:
@@ -171,6 +183,43 @@ async def main():
     assert any(n == "SendMessage" and d["chat_id"] == MANUAL_G for n, d in SENT) and await setting() == str(MANUAL_G), SENT
     assert await buy("chek → qo'lda kiritilgan guruh") == [MANUAL_G]
     print("✅ cheklar guruhi: taklif, o'rnatish, supergroup, chiqarilish va qo'lda sozlash ishlaydi")
+
+    # ---- guruhda /cheklar buyrug'i
+    CMD_G, CMD_G2, MUTE_G = -1005000000010, -1005000000011, -1005000000012
+    PAYADM, MOVADM = 444500010, 444500011
+    async with session_factory() as s:
+        await s.execute(delete(Admin).where(Admin.id.in_([PAYADM, MOVADM])))  # oldingi yurish qoldig'i
+        s.add_all([Admin(id=PAYADM), Admin(id=MOVADM)])
+        await s.flush()
+        s.add_all([AdminPermission(admin_id=PAYADM, permission="payments"), AdminPermission(admin_id=MOVADM, permission="movies")])
+        await s.commit()
+    await feed(group_cmd(CMD_G, STRANGER, "/cheklar"), "begona odam /cheklar")
+    assert not [1 for n, d in SENT if n == "SendMessage"] and await setting() == str(MANUAL_G), SENT
+    await feed(group_cmd(CMD_G, MOVADM, "/cheklar"), "«To'lovlar» ruxsati yo'q admin /cheklar")
+    assert not [1 for n, d in SENT if n == "SendMessage"] and await setting() == str(MANUAL_G), SENT
+    await feed(group_cmd(CMD_G, SUPER, "/cheklar@kinotestbot"), "superuser /cheklar@bot")
+    hello = [d for n, d in SENT if n == "SendMessage" and d["chat_id"] == CMD_G]
+    assert hello and "cheklar guruhi" in hello[0]["text"] and await setting() == str(CMD_G), SENT
+    await feed(group_cmd(CMD_G, SUPER, "/cheklar"), "yana /cheklar")
+    assert any("allaqachon" in x for x in texts()), SENT
+    await feed(group_cmd(CMD_G2, PAYADM, "/cheklar"), "«To'lovlar» ruxsatli admin boshqa guruhda")
+    assert await setting() == str(CMD_G2), await setting()
+    FAKE_FORBIDDEN.add(MUTE_G)
+    await feed(group_cmd(MUTE_G, SUPER, "/cheklar"), "bot yoza olmaydigan guruh")
+    assert await setting() == str(CMD_G2) and any(n == "SendMessage" and d["chat_id"] == SUPER and "yozib bo'lmadi" in d["text"] for n, d in SENT), SENT
+    FAKE_FORBIDDEN.discard(MUTE_G)
+    assert await buy("chek → /cheklar bilan tanlangan guruh") == [CMD_G2]
+    print("✅ /cheklar: faqat ruxsatli adminlar; bot yoza olmasa o'zgarmaydi; cheklar o'sha guruhga tushadi")
+
+    from app.main import setup_commands
+    SENT.clear()
+    await setup_commands(bot)
+    scopes = [d["scope"]["type"] for n, d in SENT if n == "SetMyCommands"]
+    assert scopes == ["all_private_chats", "all_chat_administrators"], SENT
+    print("✅ Telegram menyusi: shaxsiy chatda /start, guruhda faqat adminlarga /cheklar")
+    async with session_factory() as s:
+        await s.execute(delete(Admin).where(Admin.id.in_([PAYADM, MOVADM])))
+        await s.commit()
 
     async with session_factory() as s:
         await s.execute(delete(Payment))

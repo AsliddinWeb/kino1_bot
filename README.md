@@ -30,6 +30,8 @@ cd kino1_bot
    Bot kanalga admin bo'lishi bilan sizga «storage sifatida qo'shaymi?» deb o'zi yozadi.
 4. **Cheklar guruhi:** yangi (yopiq bo'lishi mumkin) guruh oching → botni qo'shing → chek tasdiqlaydigan adminlarni qo'shing.
    Bot sizga «Cheklar shu guruhga tushsinmi?» deb yozadi — **✅ Cheklar guruhi qilish** ni bosing. ID kerak emas.
+   Bot guruhda allaqachon bo'lsa: guruhga **`/cheklar`** yozing (yoki `/` menyusidan tanlang) — shu guruh cheklar guruhi bo'ladi
+   (faqat superuser yoki «To'lovlar» ruxsatli admin; boshqalarga bot javob bermaydi).
    Guruh ochilmasa, cheklar superuserning shaxsiy chatiga tushadi.
 5. **ID lar:** kanal/guruhdan istalgan xabarni @userinfobot ga forward qiling yoki @getidsbot dan foydalaning.
    Kanal/guruh ID si `-100` bilan boshlanadi.

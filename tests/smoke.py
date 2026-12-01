@@ -16,7 +16,7 @@ from aiogram.client.session.base import BaseSession
 from aiogram.methods import TelegramMethod
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.types import (
-    CallbackQuery, Chat, ChatInviteLink, ChatMemberAdministrator, ChatMemberLeft, ChatMemberMember, Document,
+    BotFullInfo, CallbackQuery, Chat, ChatInviteLink, ChatMemberAdministrator, ChatMemberLeft, ChatMemberMember, Document,
     Message, MessageId, PhotoSize, Update, User as TgUser, Video,
 )
 from redis.asyncio import Redis
@@ -144,8 +144,10 @@ class FakeSession(BaseSession):
             SENT.append((name, data))
             _mid += 1
             return MessageId(message_id=_mid)
-        if name == "GetMe":
-            return TgUser(id=1, is_bot=True, first_name="Kino", username="kinotestbot")
+        if name == "GetMe":  # haqiqiy Telegram BotFullInfo qaytaradi (active_usernames bilan)
+            return BotFullInfo.model_construct(
+                id=1, is_bot=True, first_name="Kino", username="kinotestbot", active_usernames=None
+            )
         if name == "GetChat":
             ref = data["chat_id"]
             if ref not in FAKE_CHATS:

@@ -8,6 +8,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.redis import RedisStorage
+from aiogram.types import BotCommand, BotCommandScopeAllChatAdministrators, BotCommandScopeAllPrivateChats
 from aiohttp import web
 from redis.asyncio import Redis
 
@@ -39,6 +40,20 @@ def build_dispatcher(redis: Redis) -> Dispatcher:
     dp.update.outer_middleware(UserMiddleware(redis))
     dp.include_router(build_router())
     return dp
+
+
+async def setup_commands(bot: Bot) -> None:
+    """Telegram «/» menyusi: shaxsiy chatda /start, guruhda (faqat guruh adminlariga) /cheklar."""
+    try:
+        await bot.set_my_commands(
+            [BotCommand(command="start", description="Boshlash / Начать")], scope=BotCommandScopeAllPrivateChats()
+        )
+        await bot.set_my_commands(
+            [BotCommand(command="cheklar", description="Shu guruhni cheklar guruhi qilish")],
+            scope=BotCommandScopeAllChatAdministrators(),
+        )
+    except Exception as e:  # noqa: BLE001 — menyu bo'lmasa ham bot ishlayveradi
+        log.warning("Buyruqlar menyusini o'rnatib bo'lmadi: %s", e)
 
 
 async def set_webhook_with_retry(bot: Bot, allowed: list[str], attempts: int = 6) -> None:
@@ -90,6 +105,7 @@ async def main() -> None:
     async with session_factory() as session:
         if not await active_channels(session):
             log.warning("Storage kanal yo'q: «🎬 Kinolar → 🗄 Storage kanallar» bo'limida qo'shing (videolarni saqlash uchun)")
+    await setup_commands(bot)
     reminders_task = asyncio.create_task(run_forever(bot))
 
     try:
