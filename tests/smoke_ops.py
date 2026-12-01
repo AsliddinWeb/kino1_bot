@@ -276,7 +276,7 @@ async def main():
 
     # ================= SOZLAMALAR
     print("--- sozlamalar")
-    await feed(msg_update(SUPER, "⚙️ Sozlamalar"), "sozlamalar")
+    await feed(msg_update(SUPER, "🛠 Bot sozlamalari"), "bot sozlamalari (admin)")
     await feed(cb_update(SUPER, "sge:remind_pay_minutes"), "eslatma vaqtlari", quiet=True)
     await feed(msg_update(SUPER, "abc"), "noto'g'ri qiymat")
     assert any("vergul" in x for x in texts()), SENT

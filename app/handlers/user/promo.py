@@ -14,7 +14,7 @@ from app.utils.timefmt import fmt_dt
 
 router = Router(name="user_promo")
 
-MENU_KEYS = ("btn_search", "btn_vip", "btn_profile", "btn_referral", "btn_promo", "btn_lang", "btn_contact", "btn_admin")
+MENU_KEYS = ("btn_search", "btn_vip", "btn_profile", "btn_referral", "btn_promo", "btn_lang", "btn_contact", "btn_settings", "btn_admin")
 MENU_TEXTS = {x for k in MENU_KEYS for x in all_langs(k)}
 
 

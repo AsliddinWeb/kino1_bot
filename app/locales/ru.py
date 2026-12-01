@@ -171,6 +171,9 @@ T = {
     "btn_lang": "🌐 Язык",
     "btn_contact": "📞 Связь",
     "btn_admin": "🛠 Админ-панель",
+    "btn_settings": "⚙️ Настройки",
+    "btn_change_lang": "🌐 Сменить язык",
+    "settings_title": "⚙️ <b>Настройки</b>\n\n🌐 Язык: {language}\n\nВыберите нужный раздел 👇",
     # --- Профиль ---
     "profile": (
         "👤 <b>Ваш профиль</b>\n\n"

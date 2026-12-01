@@ -7,6 +7,7 @@ from aiogram.types import (
     ReplyKeyboardMarkup,
 )
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Episode, Movie, Season, VideoFile
@@ -49,7 +50,7 @@ EDIT_FIELDS = {
 MENU_TEXTS = (
     {t("uz", k) for k in ADMIN_BUTTON_KEYS}
     | {v for k, v in uz_texts.items() if k.startswith(("adm_", "am_", "ac_", "pl_", "cd_", "pm_", "rf_", "pr_", "ad_", "us_", "bn_", "ax_", "bc_"))}
-    | {x for k in ("btn_search", "btn_vip", "btn_profile", "btn_referral", "btn_promo", "btn_lang", "btn_contact", "btn_admin") for x in all_langs(k)}
+    | {x for k in ("btn_search", "btn_vip", "btn_profile", "btn_referral", "btn_promo", "btn_lang", "btn_contact", "btn_settings", "btn_admin") for x in all_langs(k)}
 )
 
 
@@ -231,8 +232,10 @@ def confirm_kb(vip: bool) -> Markup:
 async def show_confirm(target: Message, state: FSMContext, session: AsyncSession) -> None:
     await state.set_state(AddMovie.confirm)
     data = await state.get_data()
-    draft = _draft_movie(data, await svc.next_code(session))
-    preview = "👀 <b>Tekshiring:</b>\n\n" + build_card(draft, "uz")
+    code = data.get("code") or await svc.new_code(session)
+    await state.update_data(code=code)   # tasdiqlashda ko'rsatilgan kod saqlanganida ham shu bo'lsin
+    draft = _draft_movie(data, code)
+    preview = "👀 <b>Tekshiring:</b>\n\n" + build_card(draft, "uz", admin=True)
     kb = confirm_kb(bool(data.get("vip_only")))
     if draft.poster_file_id:
         await target.answer_photo(draft.poster_file_id, caption=preview[:1024], reply_markup=kb)
@@ -252,10 +255,22 @@ async def toggle_vip_draft(call: CallbackQuery, state: FSMContext) -> None:
 @router.callback_query(AddMovie.confirm, F.data == "av:save")
 async def save_movie(call: CallbackQuery, state: FSMContext, session: AsyncSession) -> None:
     data = await state.get_data()
-    code = await svc.next_code(session)
-    movie = _draft_movie(data, code, preview=False)
-    session.add(movie)
-    await session.flush()
+    code = data.get("code")
+    if not code or await session.scalar(select(Movie.id).where(Movie.code == code)):
+        code = await svc.new_code(session)   # ko'rsatilgan kod shu orada band bo'lib qolgan bo'lsa
+    movie = None
+    for _ in range(3):
+        candidate = _draft_movie(data, code, preview=False)
+        try:
+            async with session.begin_nested():
+                session.add(candidate)
+                await session.flush()
+            movie = candidate
+            break
+        except IntegrityError:   # kod UNIQUE: bir vaqtda boshqa kino shu kodni olgan bo'lsa — yangisi
+            code = await svc.new_code(session)
+    if movie is None:
+        return await call.answer("Kod yaratib bo'lmadi, qayta urinib ko'ring", show_alert=True)
     if data["kind"] == "movie":
         chat_id, message_id, unique_id = data["video"]
         await svc.add_video(

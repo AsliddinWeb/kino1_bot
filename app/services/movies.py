@@ -1,15 +1,29 @@
+import random
+
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.db.models import Episode, Movie, Season, VideoFile, ViewLog
 
-FIRST_CODE = 1000
+CODE_RANGES = ((1000, 9999), (10000, 99999), (100000, 999999))   # 4, 5, 6 xonali
+FILL_LIMIT = 0.8   # diapazon shuncha to'lsa, keyingi xonali diapazonga o'tiladi
 
 
-async def next_code(session: AsyncSession) -> int:
-    current = await session.scalar(select(func.max(Movie.code)))
-    return max((current or 0) + 1, FIRST_CODE)
+async def new_code(session: AsyncSession) -> int:
+    """Tasodifiy, takrorlanmaydigan kino kodi (1000, 1001, ... ketma-ketligida emas).
+
+    Avval 4 xonali (1000–9999). Ular 80% band bo'lsa — 5 xonali, keyin 6 xonali.
+    Unikallik bazadagi UNIQUE cheklov bilan ham kafolatlanadi.
+    """
+    for i, (lo, hi) in enumerate(CODE_RANGES):
+        taken = set((await session.scalars(select(Movie.code).where(Movie.code.between(lo, hi)))).all())
+        if i < len(CODE_RANGES) - 1 and len(taken) >= (hi - lo + 1) * FILL_LIMIT:
+            continue
+        while True:
+            code = random.randint(lo, hi)
+            if code not in taken:
+                return code
 
 
 def _movie_query():

@@ -124,7 +124,7 @@ Keyin Telegramda botga `/start` yozing. Superuser sifatida `/admin` ni oching.
    Asosiy kanal ishlamay qolsa, bot boshqa faol kanalga o'tadi. `🧪 Tekshirish` bot kanalda ishlay oladimi ko'rsatadi.
 5. **🎬 Kinolar** — kino/serial qo'shing. Katta videoni storage kanalga o'zingiz yuklab, postni botga forward qiling
    (qaysi storage kanaldan bo'lsa ham, qayta ko'chirilmaydi — o'sha postga bog'lanadi).
-6. **⚙️ Sozlamalar** — aloqa `@username`, salomlashuv matni, eslatma vaqtlari.
+6. **🛠 Bot sozlamalari** — aloqa `@username`, salomlashuv matni, eslatma vaqtlari.
 7. **👮 Adminlar** — kerak bo'lsa yordamchi adminlar va ruxsatlar.
 
 ---
@@ -206,7 +206,7 @@ Testlar Docker ichida, soxta Telegram bilan ishlaydi (haqiqiy token kerak emas):
 
 ```bash
 docker compose up -d db redis
-for t in smoke smoke_movies smoke_channels smoke_vip smoke_reminders smoke_promo smoke_admin smoke_ops smoke_errors smoke_config smoke_storage; do
+for t in smoke smoke_movies smoke_channels smoke_vip smoke_reminders smoke_promo smoke_admin smoke_ops smoke_errors smoke_config smoke_storage smoke_menu; do
   docker compose run --rm --no-deps \
     -e STORAGE_CHANNEL_IDS=-1001234567890 -e PAYMENT_ADMIN_CHAT_ID=-1009990000001 -e THROTTLE_LIMIT=1000 \
     -e WEBHOOK_BASE_URL=https://kino1.neonsoft.uz -e WEBHOOK_SECRET=testsecret \

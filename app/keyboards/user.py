@@ -15,11 +15,12 @@ def lang_choice_kb() -> InlineKeyboardMarkup:
 
 
 def main_menu_kb(lang: str, is_admin: bool = False) -> ReplyKeyboardMarkup:
+    """Asosiy menyu: kino qidirish alohida qatorda; do'stlarni taklif qilish va promo-kod — «Profilim» ichida,
+    til va boshqa sozlamalar — «Sozlamalar» ichida."""
     rows = [
-        [KeyboardButton(text=t(lang, "btn_search")), KeyboardButton(text=t(lang, "btn_vip"))],
-        [KeyboardButton(text=t(lang, "btn_profile")), KeyboardButton(text=t(lang, "btn_referral"))],
-        [KeyboardButton(text=t(lang, "btn_promo")), KeyboardButton(text=t(lang, "btn_lang"))],
-        [KeyboardButton(text=t(lang, "btn_contact"))],
+        [KeyboardButton(text=t(lang, "btn_search"))],
+        [KeyboardButton(text=t(lang, "btn_vip")), KeyboardButton(text=t(lang, "btn_profile"))],
+        [KeyboardButton(text=t(lang, "btn_settings")), KeyboardButton(text=t(lang, "btn_contact"))],
     ]
     if is_admin:
         rows.append([KeyboardButton(text=t(lang, "btn_admin"))])

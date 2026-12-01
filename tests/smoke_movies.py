@@ -4,11 +4,12 @@
         -v "$PWD/tests:/app/tests" bot python -m tests.smoke_movies
 """
 import asyncio
+import re
 from datetime import datetime, timedelta, timezone
 
 from aiogram import Bot
 from redis.asyncio import Redis
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from app.config import settings
 from app.db.models import Episode, Movie, RequiredChannel, Season, StorageChannel, User, VideoFile
@@ -73,20 +74,50 @@ async def main():
     await feed(msg_update(admin, "Qiziqarli tavsif"), "tavsif uz")
     await feed(cb_update(admin, "skip"), "tavsif ru skip")
     await feed(cb_update(admin, "skip"), "poster skip → tasdiqlash")
-    assert any("Tekshiring" in x for x in texts()), SENT
+    preview = " ".join(x for x in texts() if "Tekshiring" in x)
+    assert preview, SENT
+    m_code = re.search(r"Kod: <code>(\d+)</code>", preview)
+    assert m_code and "Ko'rishlar" in preview, f"adminga tasdiqlashda kod va ko'rishlar ko'rinishi kerak: {preview}"
+    assert "🇺🇿 O'zbekcha" in preview, preview
     await feed(cb_update(admin, "av:save"), "saqlash")
     async with session_factory() as s:
         movie = await s.scalar(select(Movie).where(Movie.title_uz == "Test Kino"))
         files = list((await s.scalars(select(VideoFile).where(VideoFile.movie_id == movie.id))).all())
-    assert movie and movie.code == 1000 and len(files) == 1 and files[0].lang == "uz", (movie, files)
-    print(f"   kino saqlandi: kod={movie.code}, video={files[0].storage_chat_id}/{files[0].message_id}")
+    assert movie and 1000 <= movie.code <= 9999 and len(files) == 1 and files[0].lang == "uz", (movie, files)
+    assert movie.code == int(m_code.group(1)), f"tasdiqlashdagi kod ({m_code.group(1)}) saqlangan koddan ({movie.code}) farq qiladi"
+    print(f"   kino saqlandi: tasodifiy 4 xonali kod={movie.code} (tasdiqlashdagi bilan bir xil)")
+    async with session_factory() as s:   # keyingi qadamlar aniq kod bilan yozilgan: 1000 ga o'rnatamiz
+        await s.execute(update(Movie).where(Movie.id == movie.id).values(code=1000))
+        await s.commit()
 
     # ---- FOYDALANUVCHI: kod yuboradi (VIP emas → protect_content=True)
     await feed(msg_update(user, "1000"), "user kod 1000")
     assert "CopyMessage" in names() and copies()[0]["protect_content"] is True, SENT
     assert any("Test Kino" in x for x in texts())
+    # Kino BITTA xabarda keladi: alohida matn/poster xabari yo'q, ma'lumot video sarlavhasida
+    assert [n for n in names() if n in ("SendMessage", "SendPhoto")] == [], f"kino bir nechta xabar bo'lib keldi: {names()}"
+    assert len(copies()) == 1, SENT
+    caption = copies()[0]["caption"]
+    for part in ("Test Kino", "Yil: 2023", "Janr: Jangari", "🇺🇿 O'zbekcha", "Qiziqarli tavsif", "@kinotestbot"):
+        assert part in caption, f"sarlavhada '{part}' yo'q: {caption}"
+    for hidden in ("Ko'rishlar", "Kod:", "1000"):
+        assert hidden not in caption, f"foydalanuvchiga '{hidden}' ko'rinmasligi kerak: {caption}"
+    print("✅ kino bitta xabarda keldi: video + ma'lumot sarlavhada; ko'rishlar va kod yashirin; til bayroq + to'liq nom")
     await feed(msg_update(user, "9999"), "mavjud bo'lmagan kod")
     assert any("topilmadi" in x for x in texts())
+
+    # ---- uzun tavsif: sarlavha 1024 belgidan oshmasligi va bot nomi saqlanib qolishi kerak
+    async with session_factory() as s:
+        await s.execute(update(Movie).where(Movie.id == movie.id).values(desc_uz="Uzun tavsif. " * 300))
+        await s.commit()
+    await feed(msg_update(user, "1000"), "uzun tavsifli kino")
+    long_caption = copies()[0]["caption"]
+    assert len(long_caption) <= 1024, f"sarlavha {len(long_caption)} belgi (limit 1024)"
+    assert long_caption.endswith("@kinotestbot") and "…" in long_caption and "O'zbekcha" in long_caption, long_caption
+    print(f"✅ uzun tavsif qisqartirildi: sarlavha {len(long_caption)} belgi, til va bot nomi saqlandi")
+    async with session_factory() as s:
+        await s.execute(update(Movie).where(Movie.id == movie.id).values(desc_uz="Qiziqarli tavsif"))
+        await s.commit()
 
     # ---- VIP-kino: bepul foydalanuvchiga qulf
     await feed(cb_update(admin, f"am:{movie.id}:vip"), "admin: VIP yoqdi")
@@ -110,7 +141,10 @@ async def main():
     await feed(cb_update(admin, "av:save"), "serial saqlash")
     async with session_factory() as s:
         series = await s.scalar(select(Movie).where(Movie.title_uz == "Test Serial"))
-    assert series and series.type == "series" and series.code == 1001, series
+    assert series and series.type == "series" and 1000 <= series.code <= 9999 and series.code != 1000, series
+    async with session_factory() as s:
+        await s.execute(update(Movie).where(Movie.id == series.id).values(code=1001))
+        await s.commit()
     await feed(cb_update(admin, f"am:{series.id}:season"), "1-fasl qo'shildi")
     async with session_factory() as s:
         season = await s.scalar(select(Season).where(Season.movie_id == series.id))
@@ -159,6 +193,42 @@ async def main():
         assert await s.scalar(select(Movie).where(Movie.id == movie.id)) is None
         left = await s.scalar(select(VideoFile).where(VideoFile.movie_id == movie.id))
         assert left is None, "video yozuvlari cascade bilan o'chmadi"
+
+    # ---- KOD GENERATORI: tasodifiy, 4 xonali, takrorlanmaydi; to'lsa 5 xonali
+    from sqlalchemy import insert
+
+    from app.services import movies as msvc
+    async with session_factory() as s:
+        codes = [await msvc.new_code(s) for _ in range(300)]
+    assert all(1000 <= c <= 9999 for c in codes), "kod 4 xonali bo'lishi kerak"
+    assert len(set(codes)) > 250, "kodlar tasodifiy bo'lishi kerak (takror kam)"
+    assert codes != sorted(codes) and any(abs(b - a) != 1 for a, b in zip(codes, codes[1:])), "kodlar ketma-ket (1000, 1001...) bo'lmasligi kerak"
+    print(f"✅ 300 ta kod: hammasi 4 xonali, {len(set(codes))} tasi noyob, ketma-ket emas (masalan {codes[:5]})")
+
+    async with session_factory() as s:   # 4 xonali diapazonning 79% i band: faqat bo'sh kodlar beriladi
+        await s.execute(insert(Movie), [{"code": c, "type": "movie", "title_uz": "x"} for c in range(1100, 8200)])
+        await s.commit()
+    taken = set(range(1100, 8200)) | {1000, 1001}
+    async with session_factory() as s:
+        fresh = [await msvc.new_code(s) for _ in range(200)]
+    assert all(c not in taken and 1000 <= c <= 9999 for c in fresh), "band kod berildi"
+    print("✅ 79% band bo'lganda ham faqat bo'sh 4 xonali kodlar beriladi")
+    async with session_factory() as s:   # 80% dan oshdi: 5 xonali
+        await s.execute(insert(Movie), [{"code": c, "type": "movie", "title_uz": "x"} for c in range(8200, 8400)])
+        await s.commit()
+        five = [await msvc.new_code(s) for _ in range(50)]
+    assert all(10000 <= c <= 99999 for c in five), five
+    print("✅ 4 xonali kodlar 80% to'lgach 5 xonali kodga o'tildi")
+
+    # bazadagi UNIQUE cheklov
+    from sqlalchemy.exc import IntegrityError
+    try:
+        async with session_factory() as s:
+            s.add(Movie(code=1100, type="movie", title_uz="dublikat"))
+            await s.commit()
+        raise AssertionError("bir xil kodli ikkinchi kino saqlandi!")
+    except IntegrityError:
+        print("✅ bazadagi UNIQUE cheklov: bir xil kod ikki marta saqlanmaydi")
 
     async with session_factory() as s:
         await s.execute(delete(Movie))

@@ -168,12 +168,13 @@ async def main():
         await feed(msg_update(SUPER, value), "...", quiet=True)
     await feed(cb_update(SUPER, "adsave:active"), "karta reklamasi saqlandi")
     await feed(msg_update(IDS["u2"], "1000"), "u2: kartada sponsor tugmasi")
-    card_msg = [d for n, d in SENT if n == "SendMessage" and "Kino" in d.get("text", "")][0]
-    assert "example.com" not in str(card_msg["reply_markup"]) and "/r/" in str(card_msg["reply_markup"]), card_msg
+    movie_msgs = [d for d in copies() if d["message_id"] == 5]          # kino videosi (kartasi sarlavhada)
+    assert len(movie_msgs) == 1 and not [1 for n, _ in SENT if n in ("SendMessage", "SendPhoto")], SENT
+    assert "example.com" not in str(movie_msgs[0]["reply_markup"]) and "/r/" in str(movie_msgs[0]["reply_markup"]), movie_msgs
     # VIP kartada ko'rmaydi
     await feed(msg_update(IDS["vip"], "1000"), "VIP: kartada tugma yo'q", quiet=True)
-    vip_card = [d for n, d in SENT if n == "SendMessage" and "Kino" in d.get("text", "")][0]
-    assert "reply_markup" not in vip_card, vip_card
+    vip_movie = [d for d in copies() if d["message_id"] == 5]
+    assert len(vip_movie) == 1 and "reply_markup" not in vip_movie[0], vip_movie
 
     await feed(msg_update(SUPER, "➕ Reklama qo'shish"), "reklama qo'shish", quiet=True)
     await feed(msg_update(SUPER, "Menyu reklamasi"), "nom", quiet=True)

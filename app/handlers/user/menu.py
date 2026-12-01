@@ -1,6 +1,5 @@
 from aiogram import Router
-from aiogram.types import Message
-
+from aiogram.types import InlineKeyboardButton as Btn, InlineKeyboardMarkup as Markup, Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import User
@@ -33,7 +32,13 @@ async def profile(message: Message, user: User, lang: str) -> None:
             until=until or t(lang, "no_date"),
             language=t(lang, "lang_name"),
             joined=fmt_dt(user.created_at, with_time=False),
-        )
+        ),
+        reply_markup=Markup(
+            inline_keyboard=[
+                [Btn(text=t(lang, "btn_referral"), callback_data="ref:open")],
+                [Btn(text=t(lang, "btn_promo"), callback_data="promo:enter")],
+            ]
+        ),
     )
 
 

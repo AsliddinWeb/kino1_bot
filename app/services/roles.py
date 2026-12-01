@@ -18,7 +18,7 @@ PERMISSIONS = {
     "users": "👤 Foydalanuvchilar",
     "ban": "🚫 Ban",
     "stats": "📊 Statistika",
-    "settings": "⚙️ Sozlamalar",
+    "settings": "🛠 Bot sozlamalari",
 }
 
 

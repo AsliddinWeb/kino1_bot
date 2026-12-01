@@ -173,6 +173,9 @@ T = {
     "btn_lang": "🌐 Til",
     "btn_contact": "📞 Aloqa",
     "btn_admin": "🛠 Admin panel",
+    "btn_settings": "⚙️ Sozlamalar",
+    "btn_change_lang": "🌐 Tilni o'zgartirish",
+    "settings_title": "⚙️ <b>Sozlamalar</b>\n\n🌐 Til: {language}\n\nKerakli bo'limni tanlang 👇",
     # --- Profil ---
     "profile": (
         "👤 <b>Profilingiz</b>\n\n"
@@ -207,7 +210,7 @@ T = {
     "adm_users": "👤 Foydalanuvchilar",
     "adm_bans": "🚫 Banlar",
     "adm_stats": "📊 Statistika",
-    "adm_settings": "⚙️ Sozlamalar",
+    "adm_settings": "🛠 Bot sozlamalari",
     "adm_admins": "👮 Adminlar",
     "adm_audit": "🧾 Audit log",
     "adm_maint": "🛠 Texnik rejim",
