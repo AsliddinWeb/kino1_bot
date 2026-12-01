@@ -1,0 +1,95 @@
+name: kinobot
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"   # log fayllari diskni to'ldirib yubormasligi uchun
+    max-file: "5"
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: kinobot_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-kino}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD .env da berilmagan}
+      POSTGRES_DB: ${POSTGRES_DB:-kino}
+    volumes:
+      - kinobot_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kino} -d ${POSTGRES_DB:-kino}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    logging: *default-logging
+    networks: [kinobot_net]
+    # Tashqariga port OCHILMAYDI
+
+  redis:
+    image: redis:7-alpine
+    container_name: kinobot_redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - kinobot_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging: *default-logging
+    networks: [kinobot_net]
+    # Tashqariga port OCHILMAYDI
+
+  bot:
+    build: .
+    container_name: kinobot_app
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-kino}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-kino}
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      # Faqat localhost'ga: tashqaridan nginx orqali kiriladi
+      - "127.0.0.1:${APP_PORT:-8095}:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u,sys; sys.exit(0 if u.urlopen('http://127.0.0.1:8080/health', timeout=3).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    stop_grace_period: 20s
+    logging: *default-logging
+    networks: [kinobot_net]
+
+  backup:
+    build: ./deploy/backup
+    container_name: kinobot_backup
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+      TZ: ${TIMEZONE:-Asia/Tashkent}
+    volumes:
+      - ./backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    logging: *default-logging
+    networks: [kinobot_net]
+
+networks:
+  kinobot_net:
+    name: kinobot_net
+
+volumes:
+  kinobot_pgdata:
+    name: kinobot_pgdata
+  kinobot_redis:
+    name: kinobot_redis

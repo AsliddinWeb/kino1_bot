@@ -1,0 +1,104 @@
+import asyncio
+import logging
+import signal
+import sys
+
+from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from aiogram.fsm.storage.redis import RedisStorage
+from aiohttp import web
+from redis.asyncio import Redis
+
+from app.config import check_settings, settings
+from app.db.session import engine, session_factory
+from app.handlers import build_router
+from app.middlewares.db import DbSessionMiddleware
+from app.middlewares.throttling import ThrottlingMiddleware
+from app.middlewares.user import UserMiddleware
+from app.redis_client import set_redis
+from app.scheduler.reminders import run_forever
+from app.services.broadcast import recover_interrupted
+from app.services.seed import seed_defaults
+from app.web import build_web_app
+
+log = logging.getLogger("kinobot")
+
+
+def build_dispatcher(redis: Redis) -> Dispatcher:
+    set_redis(redis)
+    dp = Dispatcher(storage=RedisStorage(redis))
+    # Tartib muhim: throttling → DB sessiya → foydalanuvchi/ban
+    dp.update.outer_middleware(ThrottlingMiddleware(redis, settings.throttle_limit))
+    dp.update.outer_middleware(DbSessionMiddleware(session_factory))
+    dp.update.outer_middleware(UserMiddleware(redis))
+    dp.include_router(build_router())
+    return dp
+
+
+async def set_webhook_with_retry(bot: Bot, allowed: list[str], attempts: int = 6) -> None:
+    """Telegram vaqtincha javob bermasa, darhol yiqilmasdan bir necha marta urinadi."""
+    for i in range(1, attempts + 1):
+        try:
+            await bot.set_webhook(
+                settings.webhook_url, secret_token=settings.webhook_secret, allowed_updates=allowed,
+                drop_pending_updates=False,
+            )
+            return
+        except Exception as e:  # noqa: BLE001
+            if i == attempts:
+                raise
+            delay = min(2 ** i, 30)
+            log.warning("Webhook o'rnatilmadi (%s). %s soniyadan keyin qayta uriniladi (%s/%s)", e, delay, i, attempts)
+            await asyncio.sleep(delay)
+
+
+async def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("aiogram.event").setLevel(logging.WARNING)  # har bir update uchun INFO yozmasin
+
+    errors, warnings = check_settings(settings)
+    for w in warnings:
+        log.warning("Sozlama: %s", w)
+    if errors:
+        for e in errors:
+            log.error("Sozlama xatosi: %s", e)
+        sys.exit(1)
+
+    bot = Bot(settings.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    redis = Redis.from_url(settings.redis_url)
+    dp = build_dispatcher(redis)
+    allowed = dp.resolve_used_update_types()
+    webhook_mode = settings.bot_mode == "webhook"
+
+    runner = web.AppRunner(build_web_app(bot, dp, webhook_mode))
+    await runner.setup()
+    await web.TCPSite(runner, "0.0.0.0", 8080).start()
+    log.info("Veb-server 8080 portda ishga tushdi (rejim: %s)", settings.bot_mode)
+    await seed_defaults()
+    interrupted = await recover_interrupted()
+    if interrupted:
+        log.warning("Qayta ishga tushishdan oldin to'xtab qolgan %s ta broadcast bekor qilindi", interrupted)
+    reminders_task = asyncio.create_task(run_forever(bot))
+
+    try:
+        if webhook_mode:
+            await set_webhook_with_retry(bot, allowed)
+            log.info("Webhook o'rnatildi: %s", settings.webhook_base_url)
+            stop = asyncio.Event()
+            for sig in (signal.SIGINT, signal.SIGTERM):  # docker stop: toza to'xtash
+                asyncio.get_running_loop().add_signal_handler(sig, stop.set)
+            await stop.wait()
+        else:
+            await bot.delete_webhook(drop_pending_updates=False)
+            await dp.start_polling(bot, allowed_updates=allowed, handle_signals=True)
+    finally:
+        reminders_task.cancel()
+        await runner.cleanup()
+        await bot.session.close()
+        await redis.aclose()
+        await engine.dispose()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

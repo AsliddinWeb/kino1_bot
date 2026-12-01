@@ -1,0 +1,233 @@
+# 🎬 KinoBot
+
+Telegram kino bot: kino kodi bo'yicha yuborish, majburiy obuna, VIP (karta orqali qo'lda tasdiqlash),
+serial, reklama, referal, promo-kod, broadcast, statistika va admin panel.
+
+**Texnologiya:** Python 3.12 · aiogram 3 · PostgreSQL · Redis · Docker Compose · nginx (webhook).
+Rejaning to'liq tavsifi: [PLAN.md](PLAN.md).
+
+---
+
+## 1. Serverga joylash (birinchi marta)
+
+Server: Ubuntu, Docker va nginx o'rnatilgan, boshqa loyihalar ham ishlab turibdi.
+Bu loyiha ularga tegmaydi: faqat `kinobot_*` nomli konteynerlar va `kino1.neonsoft.uz` uchun alohida nginx fayli qo'shiladi.
+
+### 1.1. Loyihani serverga ko'chiring
+
+Kompyuteringizdan (`user@server` ni o'zingiznikiga almashtiring):
+
+```bash
+rsync -az --exclude .env --exclude backups --exclude __pycache__ ./ user@server:/opt/kinobot/
+```
+
+Serverga kirib, papkaga o'ting:
+
+```bash
+ssh user@server
+cd /opt/kinobot
+```
+
+### 1.2. Telegramda tayyorlang
+
+1. **Bot yarating:** @BotFather → `/newbot` → token oling.
+2. **O'z ID ingiz:** @userinfobot ga `/start` yozing → raqamni oling (superuser ID).
+3. **Storage kanal:** yangi **yopiq** kanal oching → botni **admin** qiling (xabar yuborish huquqi bilan).
+4. **Cheklar guruhi:** yangi guruh oching → botni qo'shing → chek tasdiqlaydigan adminlarni qo'shing.
+5. **ID lar:** kanal/guruhdan istalgan xabarni @userinfobot ga forward qiling yoki @getidsbot dan foydalaning.
+   Kanal/guruh ID si `-100` bilan boshlanadi.
+
+### 1.3. `.env` ni to'ldiring
+
+```bash
+cp .env.example .env
+chmod 600 .env
+nano .env
+```
+
+Majburiy maydonlar: `BOT_TOKEN`, `SUPERUSER_IDS`, `WEBHOOK_SECRET`, `POSTGRES_PASSWORD`, `STORAGE_CHANNEL_IDS`,
+`PAYMENT_ADMIN_CHAT_ID`. Maxfiy qiymatlarni shunday yarating:
+
+```bash
+openssl rand -hex 24   # WEBHOOK_SECRET uchun
+openssl rand -hex 16   # POSTGRES_PASSWORD uchun
+```
+
+**Bo'sh port tanlash.** Serverda boshqa loyihalar bor, shuning uchun `APP_PORT` band bo'lmasligi kerak:
+
+```bash
+ss -ltn | grep 8095    # hech narsa chiqmasa — port bo'sh
+```
+
+Band bo'lsa, `.env` da `APP_PORT` ni o'zgartiring (masalan 8096).
+
+### 1.4. Preflight tekshiruv
+
+```bash
+./deploy/preflight.sh
+```
+
+Docker, `.env`, port, DNS (domen shu serverga qaraydimi), nginx va diskni tekshiradi. `❌` bo'lsa, avval tuzating.
+
+### 1.5. nginx va HTTPS (botdan OLDIN)
+
+Sertifikat botga bog'liq emas, shuning uchun bot ishga tushishidan oldin olinadi.
+DNS da `kino1.neonsoft.uz` va `www.kino1.neonsoft.uz` shu server IP siga qarashi kerak (siz sozlab qo'ygansiz).
+
+**1-qadam: vaqtincha HTTP sozlama + sertifikat olish**
+
+```bash
+sudo mkdir -p /var/www/certbot
+sudo cp deploy/nginx/01-http.conf /etc/nginx/sites-available/kino1.neonsoft.uz
+sudo ln -sf /etc/nginx/sites-available/kino1.neonsoft.uz /etc/nginx/sites-enabled/kino1.neonsoft.uz
+sudo nginx -t && sudo systemctl reload nginx
+
+sudo certbot certonly --webroot -w /var/www/certbot \
+  -d kino1.neonsoft.uz -d www.kino1.neonsoft.uz
+```
+
+**2-qadam: yakuniy HTTPS sozlama**
+
+`APP_PORT` ni `.env` dagi bilan almashtirib o'rnating (masalan 8095):
+
+```bash
+sudo sed "s/__APP_PORT__/8095/" deploy/nginx/02-https.conf \
+  | sudo tee /etc/nginx/sites-available/kino1.neonsoft.uz > /dev/null
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Sertifikatni yangilash avtomatik (certbot taymeri). Tekshirish: `sudo certbot renew --dry-run`.
+
+### 1.6. Botni ishga tushiring
+
+```bash
+docker compose up -d --build
+docker compose ps
+docker compose logs -f bot
+```
+
+Logda `Veb-server 8080 portda ishga tushdi` va `Webhook o'rnatildi` chiqishi kerak.
+Baza migratsiyalari avtomatik bajariladi. Webhook o'rnatilmasa (Telegram vaqtincha javob bermasa),
+bot bir necha marta qayta urinadi.
+
+### 1.7. Tekshiring
+
+```bash
+curl -s https://kino1.neonsoft.uz/health          # {"status": "ok"}
+curl -sI https://www.kino1.neonsoft.uz | head -n 3  # 301 → https://kino1.neonsoft.uz
+curl -s "https://api.telegram.org/bot<TOKEN>/getWebhookInfo"   # url to'g'ri, last_error_message yo'q
+```
+
+Keyin Telegramda botga `/start` yozing. Superuser sifatida `/admin` ni oching.
+
+### 1.8. Birinchi sozlash (admin panelda)
+
+1. **💳 Kartalar** — to'lov kartalarini qo'shing (Humo, Uzcard, Uzum...).
+2. **💎 Tariflar** — standart 5 ta tarif yaratilgan, narxlarni o'zingizga moslang.
+3. **📢 Kanallar** — majburiy obuna kanallarini qo'shing (bot ularda admin bo'lishi kerak).
+4. **🎬 Kinolar** — kino/serial qo'shing. Katta videoni storage kanalga o'zingiz yuklab, postni botga forward qiling.
+5. **⚙️ Sozlamalar** — aloqa `@username`, salomlashuv matni, eslatma vaqtlari.
+6. **👮 Adminlar** — kerak bo'lsa yordamchi adminlar va ruxsatlar.
+
+---
+
+## 2. Kundalik ishlar
+
+| Nima qilish kerak | Buyruq |
+|---|---|
+| Yangi versiyani joylash | `rsync ...` (1.1) → `docker compose up -d --build` |
+| Loglarni ko'rish | `docker compose logs -f --tail 100 bot` |
+| Holat | `docker compose ps` |
+| Qayta ishga tushirish | `docker compose restart bot` |
+| To'xtatish | `docker compose down` (ma'lumotlar saqlanadi) |
+| Baza ichiga kirish | `docker compose exec db psql -U kino -d kino` |
+
+> ⚠️ `docker compose down -v` **ma'lumotlarni o'chiradi** (`-v` volume larni ham yo'q qiladi). Ishlatmang.
+
+### Zaxira nusxa (backup)
+
+`backup` xizmati har kuni soat `BACKUP_HOUR` da bazani `./backups/kino_YYYYMMDD_HHMMSS.sql.gz` ga saqlaydi,
+`BACKUP_KEEP_DAYS` kundan eskilarini o'chiradi va nusxani Telegramda superuserga yuboradi (50 MB gacha).
+Xizmat ishga tushganda oxirgi 20 soatda nusxa bo'lmasa, darhol bittasini oladi.
+
+```bash
+docker compose logs --tail 20 backup                 # backup holati
+docker compose run --rm -e BACKUP_ONCE=1 backup      # hoziroq nusxa olish
+ls -lh backups/
+```
+
+**Tiklash:**
+
+```bash
+./deploy/restore.sh backups/kino_20261202_040000.sql.gz
+```
+
+Skript tasdiq so'raydi, botni to'xtatadi, bazani tiklaydi va botni qayta ishga tushiradi.
+Muhim: nusxalarni vaqti-vaqti bilan boshqa joyga ham ko'chirib qo'ying (Telegramga tushganlari ham shu uchun).
+
+### Portni almashtirish
+
+1. `.env` da `APP_PORT` ni o'zgartiring.
+2. nginx faylidagi portni ham o'zgartiring (1.5, 2-qadam) va `sudo systemctl reload nginx`.
+3. `docker compose up -d`.
+
+---
+
+## 3. Muammolar
+
+| Alomat | Sabab / yechim |
+|---|---|
+| Bot javob bermayapti | `docker compose logs bot` — xato bormi? `getWebhookInfo` da `last_error_message` ni o'qing |
+| `getWebhookInfo`: `Wrong response from the webhook: 502` | Bot konteyneri ishlamayapti yoki nginx dagi port `APP_PORT` bilan mos emas |
+| `getWebhookInfo`: `SSL error` | Sertifikat olinmagan/yaroqsiz: `sudo certbot certificates` |
+| Konteyner `Sozlama xatosi: ...` bilan to'xtaydi | `.env` ni tuzating (xato matni nimani yetishmasligini aytadi), `docker compose up -d` |
+| `bind: address already in use` | `APP_PORT` band: boshqa port tanlang (1.3) |
+| Kino kelmayapti, "video mavjud emas" | Bot storage kanalda admin emas yoki video kanaldan o'chib ketgan |
+| Majburiy kanal "tekshirib bo'lmadi" xabari | Bot o'sha kanalda admin emas; superuserga xabar keladi, kanal vaqtincha talab qilinmaydi |
+| Reklama bosishlari 0 | `WEBHOOK_BASE_URL` berilmagan yoki nginx `/r/` yo'lini o'tkazmayapti |
+| Cheklar guruhga tushmayapti | Bot guruhda a'zo emas yoki `PAYMENT_ADMIN_CHAT_ID` noto'g'ri; superuserga ogohlantirish boradi |
+
+Kutilmagan xatolar superuserga Telegramda avtomatik yuboriladi (bir xil xato 10 daqiqada bir marta).
+
+---
+
+## 4. Xavfsizlik
+
+- `.env` faylini hech kimga bermang va git ga qo'shmang (`.gitignore` da bor). Token sizib chiqsa — @BotFather → `/revoke`.
+- Postgres va Redis tashqariga ochilmagan. Bot porti faqat `127.0.0.1` da; tashqaridan faqat nginx (80/443) orqali.
+- Firewall: faqat 22, 80, 443 ochiq bo'lsin (`sudo ufw status`).
+- Webhook manzili va Telegram `secret_token` bilan himoyalangan; nginx webhook yo'liga faqat POST ruxsat beradi.
+- Konteyner root bo'lmagan foydalanuvchi bilan ishlaydi.
+
+---
+
+## 5. Testlar
+
+Testlar Docker ichida, soxta Telegram bilan ishlaydi (haqiqiy token kerak emas):
+
+```bash
+docker compose up -d db redis
+for t in smoke smoke_movies smoke_channels smoke_vip smoke_reminders smoke_promo smoke_admin smoke_ops smoke_errors smoke_config; do
+  docker compose run --rm --no-deps \
+    -e STORAGE_CHANNEL_IDS=-1001234567890 -e PAYMENT_ADMIN_CHAT_ID=-1009990000001 -e THROTTLE_LIMIT=1000 \
+    -e WEBHOOK_BASE_URL=https://kino1.neonsoft.uz -e WEBHOOK_SECRET=testsecret \
+    -v "$PWD/tests:/app/tests" bot python -m tests.$t | tail -1
+done
+docker compose run --rm --no-deps -e THROTTLE_LIMIT=3 -v "$PWD/tests:/app/tests" bot python -m tests.smoke_spam | tail -1
+```
+
+> Testlar bazadagi ma'lumotlarni tozalaydi — **ishlayotgan (production) bazada ishga tushirmang.**
+
+## 6. Tuzilma
+
+```
+app/
+  handlers/{user,admin}/   foydalanuvchi va admin bo'limlari
+  services/                biznes mantiq (kino, VIP, to'lov, reklama, broadcast, statistika...)
+  middlewares/             DB sessiya, foydalanuvchi/ban, tezlik cheklovi
+  scheduler/               eslatmalar (to'lov, VIP tugashi, adminlar)
+  locales/                 uz/ru matnlar
+  db/models/               jadvallar (Alembic migratsiyalari: alembic/versions)
+deploy/                    nginx sozlamalari, backup, restore, preflight
+tests/                     smoke testlar
+```
