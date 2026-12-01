@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.db.models import StorageChannel, User
 from app.services import storage
+from app.utils.text import esc
 
 log = logging.getLogger("kinobot.chat_member")
 router = Router(name="user_chat_member")
@@ -41,7 +42,7 @@ async def _on_channel_change(event: ChatMemberUpdated, session: AsyncSession, is
         )
         await _notify_superusers(
             event.bot,
-            f"🗄 Bot <b>{event.chat.title}</b> kanaliga admin qilindi.\n\n"
+            f"🗄 Bot <b>{esc(event.chat.title)}</b> kanaliga admin qilindi.\n\n"
             "Bu kanalni videolar saqlanadigan <b>storage</b> kanal sifatida qo'shaymi?\n"
             "(Majburiy obuna kanali bo'lsa — «📢 Kanallar» bo'limidan qo'shing.)",
             kb,
@@ -54,7 +55,7 @@ async def _on_channel_change(event: ChatMemberUpdated, session: AsyncSession, is
         await storage.ensure_default(session)
         await _notify_superusers(
             event.bot,
-            f"⚠️ <b>{known.title}</b> storage kanalida botning adminligi olib tashlandi.\n"
+            f"⚠️ <b>{esc(known.title)}</b> storage kanalida botning adminligi olib tashlandi.\n"
             "Kanal ro'yxatda to'xtatildi. Undagi videolar yuborilmay qolishi mumkin — "
             "botni kanalga qaytarib, «🗄 Storage kanallar» dan yoqing.",
         )

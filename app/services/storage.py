@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.db.models import StorageChannel
 from app.db.session import session_factory
+from app.utils.text import esc
 
 log = logging.getLogger("kinobot.storage")
 
@@ -134,7 +135,7 @@ async def copy_to_storage(bot: Bot, session: AsyncSession, message: Message) -> 
             copied = await bot.copy_message(ch.chat_id, message.chat.id, message.message_id)
         except TelegramAPIError as e:
             log.warning("Storage kanalga ko'chirib bo'lmadi (%s / %s): %s", ch.title, ch.chat_id, e)
-            errors.append(f"• {ch.title}: {e}")
+            errors.append(f"• {esc(ch.title)}: {esc(e)}")
             continue
         return ch, copied.message_id, i > 0
     raise StorageError(

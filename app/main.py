@@ -2,6 +2,7 @@ import asyncio
 import logging
 import signal
 import sys
+from datetime import timedelta
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
@@ -14,6 +15,7 @@ from app.config import check_settings, settings
 from app.db.session import engine, session_factory
 from app.handlers import build_router
 from app.middlewares.db import DbSessionMiddleware
+from app.middlewares.serial import PerUserSerialMiddleware
 from app.middlewares.throttling import ThrottlingMiddleware
 from app.middlewares.user import UserMiddleware
 from app.redis_client import set_redis
@@ -28,9 +30,11 @@ log = logging.getLogger("kinobot")
 
 def build_dispatcher(redis: Redis) -> Dispatcher:
     set_redis(redis)
-    dp = Dispatcher(storage=RedisStorage(redis))
-    # Tartib muhim: throttling → DB sessiya → foydalanuvchi/ban
+    # FSM holati 7 kundan keyin o'chadi (tashlab ketilgan jarayonlar Redisda abadiy qolmasin)
+    dp = Dispatcher(storage=RedisStorage(redis, state_ttl=timedelta(days=7), data_ttl=timedelta(days=7)))
+    # Tartib muhim: throttling → har foydalanuvchi navbat bilan → DB sessiya → foydalanuvchi/ban
     dp.update.outer_middleware(ThrottlingMiddleware(redis, settings.throttle_limit))
+    dp.update.outer_middleware(PerUserSerialMiddleware())
     dp.update.outer_middleware(DbSessionMiddleware(session_factory))
     dp.update.outer_middleware(UserMiddleware(redis))
     dp.include_router(build_router())

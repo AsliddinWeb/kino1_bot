@@ -17,6 +17,7 @@ from app.handlers.admin.movies import MENU_TEXTS
 from app.locales import t
 from app.services.audit import log_action
 from app.states.billing import AddCard
+from app.utils.text import esc
 
 router = Router(name="admin_cards")
 router.message.filter(HasPerm("cards"))
@@ -75,7 +76,7 @@ async def show_list(target: Message, session: AsyncSession, edit: bool = False) 
         text, markup = "📭 Kartalar yo'q. <b>➕ Karta qo'shish</b> tugmasini bosing.", None
     else:
         text = "📋 <b>Kartalar:</b>\n\n" + "\n\n".join(
-            f"{'✅' if c.is_active else '⏸'} <b>{c.bank_name}</b>\n<code>{c.number}</code>\n👤 {c.holder}" for c in cards
+            f"{'✅' if c.is_active else '⏸'} <b>{esc(c.bank_name)}</b>\n<code>{esc(c.number)}</code>\n👤 {esc(c.holder)}" for c in cards
         )
         markup = Markup(
             inline_keyboard=[
@@ -112,7 +113,7 @@ async def delete_card(call: CallbackQuery, session: AsyncSession) -> None:
         return await call.answer("Topilmadi", show_alert=True)
     if len(parts) == 2:
         kb = Markup(inline_keyboard=[[Btn(text="✅ Ha", callback_data=f"cdd:{card.id}:ok"), Btn(text="🚫 Yo'q", callback_data="cdlist")]])
-        await call.message.edit_text(f"⚠️ <b>{card.bank_name}</b> <code>{card.number}</code> o'chirilsinmi?", reply_markup=kb)
+        await call.message.edit_text(f"⚠️ <b>{esc(card.bank_name)}</b> <code>{esc(card.number)}</code> o'chirilsinmi?", reply_markup=kb)
         return await call.answer()
     await session.execute(delete(Card).where(Card.id == card.id))
     await log_action(session, call.from_user.id, "card.delete", "card", card.id)
@@ -165,6 +166,6 @@ async def add_holder(message: Message, state: FSMContext, session: AsyncSession)
     await log_action(session, message.from_user.id, "card.create", "card", card.id)
     await state.clear()
     await message.answer(
-        f"✅ Karta qo'shildi:\n💳 <b>{card.bank_name}</b>\n<code>{card.number}</code>\n👤 {card.holder}",
+        f"✅ Karta qo'shildi:\n💳 <b>{esc(card.bank_name)}</b>\n<code>{esc(card.number)}</code>\n👤 {esc(card.holder)}",
         reply_markup=section_kb(),
     )

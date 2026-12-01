@@ -15,6 +15,7 @@ from app.config import settings
 from app.db.models import Episode, Movie, RequiredChannel, Season, StorageChannel, User, VideoFile
 from app.db.session import session_factory
 from app.services.storage import seed_from_env
+from app.utils.text import tg_len
 from app.main import build_dispatcher
 from tests.smoke import SENT, FakeSession, cb_update, msg_update, video_update
 
@@ -112,9 +113,9 @@ async def main():
         await s.commit()
     await feed(msg_update(user, "1000"), "uzun tavsifli kino")
     long_caption = copies()[0]["caption"]
-    assert len(long_caption) <= 1024, f"sarlavha {len(long_caption)} belgi (limit 1024)"
+    assert tg_len(long_caption) <= 1024, f"sarlavha {tg_len(long_caption)} belgi (limit 1024)"
     assert long_caption.endswith("@kinotestbot") and "…" in long_caption and "O'zbekcha" in long_caption, long_caption
-    print(f"✅ uzun tavsif qisqartirildi: sarlavha {len(long_caption)} belgi, til va bot nomi saqlandi")
+    print(f"✅ uzun tavsif qisqartirildi: sarlavha {tg_len(long_caption)} belgi (Telegram hisobida), til va bot nomi saqlandi")
     async with session_factory() as s:
         await s.execute(update(Movie).where(Movie.id == movie.id).values(desc_uz="Qiziqarli tavsif"))
         await s.commit()

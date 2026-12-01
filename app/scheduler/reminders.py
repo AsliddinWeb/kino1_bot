@@ -25,6 +25,7 @@ from app.services.review import default_targets
 from app.services.settings_store import get_setting
 from app.services.vip import money, plan_name
 from app.utils.timefmt import fmt_dt
+from app.utils.text import esc
 
 log = logging.getLogger("kinobot.reminders")
 
@@ -108,7 +109,7 @@ async def process_payment_reminders(bot: Bot, now: datetime | None = None) -> in
             plan = await session.get(Plan, payment.plan_id)
             lang = user.lang or "uz"
             step = min(due[-1], 3)
-            text = t(lang, f"pay_remind_{step}", plan=plan_name(plan, lang), amount=money(payment.amount), id=payment.id)
+            text = t(lang, f"pay_remind_{step}", plan=esc(plan_name(plan, lang)), amount=money(payment.amount), id=payment.id)
             kb = Markup(
                 inline_keyboard=[
                     [Btn(text=t(lang, "btn_continue_pay"), callback_data=f"pcont:{payment.id}")],

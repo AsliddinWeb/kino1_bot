@@ -23,6 +23,7 @@ from app.services.lookup import resolve_user
 from app.services.roles import is_admin
 from app.states.admin import BanFlow, MassBan
 from app.utils.timefmt import fmt_dt
+from app.utils.text import esc
 
 router = Router(name="admin_bans")
 router.message.filter(HasPerm("ban"))
@@ -96,9 +97,9 @@ async def show_list(target: Message, session: AsyncSession, page: int, edit: boo
         buttons = []
         for b in rows:
             u = users.get(b.user_id)
-            name = f"@{u.username}" if u and u.username else (u.full_name if u and u.full_name else "—")
+            name = f"@{u.username}" if u and u.username else (esc(u.full_name) if u and u.full_name else "—")
             until = f"{fmt_dt(b.expires_at)} gacha" if b.expires_at else "doimiy"
-            lines.append(f"• {name} (<code>{b.user_id}</code>) — {until}\n   📝 {b.reason or 'sababsiz'}")
+            lines.append(f"• {name} (<code>{b.user_id}</code>) — {until}\n   📝 {esc(b.reason) or 'sababsiz'}")
             buttons.append([Btn(text=f"✅ Unban {b.user_id}", callback_data=f"ubl:{b.user_id}:{page}")])
         nav = []
         if page > 0:

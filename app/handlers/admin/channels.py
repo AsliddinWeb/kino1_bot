@@ -19,6 +19,7 @@ from app.locales import t
 from app.services.audit import log_action
 from app.services.channels import KIND_LABEL
 from app.states.channels import AddChannel
+from app.utils.text import esc
 
 router = Router(name="admin_channels")
 router.message.filter(HasPerm("channels"))
@@ -77,7 +78,7 @@ async def show_list(target: Message, session: AsyncSession, edit: bool = False) 
         lines = ["📋 <b>Kanallar ro'yxati:</b>\n"]
         rows = []
         for i, ch in enumerate(channels, 1):
-            lines.append(f"{i}. {'✅' if ch.is_active else '⏸'} {ch.title} — {KIND_LABEL[ch.kind]}")
+            lines.append(f"{i}. {'✅' if ch.is_active else '⏸'} {esc(ch.title)} — {KIND_LABEL[ch.kind]}")
             rows.append([Btn(text=f"{i}. {ch.title}", callback_data=f"ch:{ch.id}")])
         text = "\n".join(lines)
         markup = Markup(inline_keyboard=rows)
@@ -108,7 +109,7 @@ async def show_channel(target: Message, session: AsyncSession, channel_id: int) 
         n = await session.scalar(select(func.count(JoinRequest.id)).where(JoinRequest.chat_id == ch.chat_id))
         requests = f"\n📝 Qayd etilgan zayavkalar: {n}"
     text = (
-        f"📢 <b>{ch.title}</b>\n"
+        f"📢 <b>{esc(ch.title)}</b>\n"
         f"🆔 <code>{ch.chat_id}</code>\n"
         f"🏷 Turi: {KIND_LABEL[ch.kind]}\n"
         f"📶 Holat: {'✅ faol' if ch.is_active else '⏸ to`xtatilgan'}\n"
@@ -153,7 +154,7 @@ async def delete_channel(call: CallbackQuery, session: AsyncSession) -> None:
                 [Btn(text="✅ Ha, o'chirish", callback_data=f"chd:{ch.id}:ok"), Btn(text="🚫 Yo'q", callback_data=f"ch:{ch.id}")]
             ]
         )
-        await call.message.edit_text(f"⚠️ <b>{ch.title}</b> majburiy kanallardan o'chirilsinmi?", reply_markup=kb)
+        await call.message.edit_text(f"⚠️ <b>{esc(ch.title)}</b> majburiy kanallardan o'chirilsinmi?", reply_markup=kb)
         return await call.answer()
     await session.execute(delete(JoinRequest).where(JoinRequest.chat_id == ch.chat_id))
     await session.execute(delete(RequiredChannel).where(RequiredChannel.id == ch.id))
@@ -241,7 +242,7 @@ async def add_resolve(message: Message, state: FSMContext, session: AsyncSession
         return await message.answer(f"❌ Botning kanaldagi holatini bilib bo'lmadi: {e}", reply_markup=cancel_kb())
     if member.status not in ("administrator", "creator"):
         return await message.answer(
-            f"❌ Bot <b>{chat.title}</b> kanalida admin emas. Botni admin qiling va qayta yuboring.",
+            f"❌ Bot <b>{esc(chat.title)}</b> kanalida admin emas. Botni admin qiling va qayta yuboring.",
             reply_markup=cancel_kb(),
         )
 
@@ -254,7 +255,7 @@ async def add_resolve(message: Message, state: FSMContext, session: AsyncSession
     rows.append([Btn(text="📝 Zayavkali (so'rov bilan qo'shilish)", callback_data="ak:join_request")])
     rows.append([Btn(text="🚫 Bekor qilish", callback_data="chcancel")])
     await message.answer(
-        f"✅ Topildi: <b>{chat.title}</b>\n\nKanal turini tanlang:", reply_markup=Markup(inline_keyboard=rows)
+        f"✅ Topildi: <b>{esc(chat.title)}</b>\n\nKanal turini tanlang:", reply_markup=Markup(inline_keyboard=rows)
     )
 
 
@@ -284,7 +285,7 @@ async def add_kind(call: CallbackQuery, state: FSMContext, session: AsyncSession
     await session.flush()
     await log_action(session, call.from_user.id, "channel.create", "channel", ch.id, {"chat_id": ch.chat_id, "kind": kind})
     await state.clear()
-    await call.message.edit_text(f"✅ <b>{ch.title}</b> majburiy kanallarga qo'shildi ({KIND_LABEL[kind]}).")
+    await call.message.edit_text(f"✅ <b>{esc(ch.title)}</b> majburiy kanallarga qo'shildi ({KIND_LABEL[kind]}).")
     await call.message.answer("📢 Qo'shildi!", reply_markup=section_kb())
     await show_list(call.message, session)
     await call.answer()

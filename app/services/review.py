@@ -13,6 +13,7 @@ from app.redis_client import get_redis
 from app.services.payments import REJECT_REASONS
 from app.services.vip import money
 from app.utils.timefmt import fmt_dt
+from app.utils.text import esc
 
 log = logging.getLogger("kinobot.review")
 REVIEW_TTL = 30 * 24 * 3600
@@ -46,7 +47,7 @@ def review_caption(payment: Payment, user: User, plan: Plan, status_line: str = 
         f"🧾 <b>To'lov #{payment.id}</b>\n"
         f"👤 <a href=\"tg://user?id={user.id}\">{name}</a>{username}\n"
         f"🆔 <code>{user.id}</code>\n"
-        f"📦 Tarif: {plan.emoji} {plan.name_uz}\n"
+        f"📦 Tarif: {plan.emoji} {esc(plan.name_uz)}\n"
         f"💰 Summa: <b>{money(payment.amount)}</b> so'm\n"
         f"🕒 {fmt_dt(payment.submitted_at) or '—'}\n\n"
         f"{status_line}"

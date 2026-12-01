@@ -22,6 +22,7 @@ from app.services.audit import log_action
 from app.services.storage import NO_STORAGE, StorageError, copy_to_storage
 from app.states.admin import AddAd, EditAd
 from app.utils.timefmt import fmt_dt
+from app.utils.text import esc
 
 router = Router(name="admin_ads")
 router.message.filter(HasPerm("ads"))
@@ -105,7 +106,7 @@ async def show_list(target: Message, session: AsyncSession, edit: bool = False) 
         text, markup = "📭 Reklamalar yo'q. <b>➕ Reklama qo'shish</b> tugmasini bosing.", None
     else:
         text = "📋 <b>Reklamalar:</b>\n\n" + "\n".join(
-            f"{STATUS_LABEL[a.status][:2]} <b>{a.title}</b> — {PLACEMENTS[a.placement]} • 👁 {a.views}" for a in ads
+            f"{STATUS_LABEL[a.status][:2]} <b>{esc(a.title)}</b> — {PLACEMENTS[a.placement]} • 👁 {a.views}" for a in ads
         )
         markup = Markup(inline_keyboard=[[Btn(text=f"{STATUS_LABEL[a.status][:2]} {a.title}", callback_data=f"adc:{a.id}")] for a in ads])
     if edit:
@@ -118,7 +119,7 @@ def card_text(a: Ad) -> str:
     limit = f"{a.views}/{a.max_views}" if a.max_views else f"{a.views}/∞"
     until = fmt_dt(a.ends_at, with_time=False) if a.ends_at else "muddatsiz"
     return (
-        f"📣 <b>{a.title}</b> (#{a.id})\n"
+        f"📣 <b>{esc(a.title)}</b> (#{a.id})\n"
         f"📶 Holat: {STATUS_LABEL[a.status]}\n"
         f"📍 Joyi: {PLACEMENTS[a.placement]}\n"
         f"🌐 Til: {LANG_LABEL.get(a.lang, a.lang)}\n"
@@ -210,7 +211,7 @@ async def stats(call: CallbackQuery, session: AsyncSession) -> None:
     left = f"\n⏳ Qolgan ko'rsatish: {max(a.max_views - a.views, 0)}" if a.max_views else ""
     await call.answer()
     await call.message.answer(
-        f"📊 <b>{a.title}</b> statistikasi\n\n"
+        f"📊 <b>{esc(a.title)}</b> statistikasi\n\n"
         f"👁 Ko'rsatishlar: <b>{a.views}</b> (noyob: {uniq_views})\n"
         f"👆 Bosishlar: <b>{clicks}</b> (noyob: {uniq_clicks})\n"
         f"📈 CTR: <b>{ctr}</b>{left}{tracking}"
@@ -225,7 +226,7 @@ async def delete_ad(call: CallbackQuery, session: AsyncSession) -> None:
         return await call.answer("Topilmadi", show_alert=True)
     if len(parts) == 2:
         kb = Markup(inline_keyboard=[[Btn(text="✅ Ha", callback_data=f"add:{a.id}:ok"), Btn(text="🚫 Yo'q", callback_data=f"adc:{a.id}")]])
-        await call.message.edit_text(f"⚠️ <b>{a.title}</b> o'chirilsinmi? Statistikasi ham yo'qoladi.", reply_markup=kb)
+        await call.message.edit_text(f"⚠️ <b>{esc(a.title)}</b> o'chirilsinmi? Statistikasi ham yo'qoladi.", reply_markup=kb)
         return await call.answer()
     await session.execute(delete(Ad).where(Ad.id == a.id))
     await log_action(session, call.from_user.id, "ad.delete", "ad", a.id, {"title": a.title})
@@ -509,7 +510,7 @@ async def add_weight(message: Message, state: FSMContext) -> None:
     days = data.get("days")
     summary = (
         "👀 <b>Tekshiring:</b>\n\n"
-        f"📣 {data['title']}\n📍 {PLACEMENTS[data['placement']]}\n🌐 {LANG_LABEL[data['lang']]}\n"
+        f"📣 {esc(data['title'])}\n📍 {PLACEMENTS[data['placement']]}\n🌐 {LANG_LABEL[data['lang']]}\n"
         f"👁 Limit: {data.get('max_views') or 'cheksiz'}\n⏳ Muddat: {f'{days} kun' if days else 'muddatsiz'}\n"
         f"🔁 Har {data['every_n']}-imkoniyatda • kuniga ≤ {data.get('per_day') or '∞'} • og'irlik {data['weight']}"
     )

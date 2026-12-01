@@ -8,6 +8,7 @@ from app.config import settings
 from app.db.models import AdClick, AdView, Ban, Movie, Payment, Plan, Referral, User, ViewLog
 from app.redis_client import get_redis
 from app.services.vip import money
+from app.utils.text import esc
 
 PERIODS = {"today": "📅 Bugun", "7d": "📆 7 kun", "30d": "🗓 30 kun", "all": "♾ Hammasi"}
 LOCK_TTL = 100 * 86400
@@ -126,14 +127,14 @@ async def collect(session: AsyncSession, period: str) -> str:
         "🎬 <b>Ko'rishlar</b>",
         f"• Jami: <b>{views}</b> • Noyob ko'ruvchilar: <b>{viewers}</b>",
     ]
-    lines += [f"  {i}. {code} — {title or '—'}: {n}" for i, (code, title, n) in enumerate(top, 1)]
+    lines += [f"  {i}. {code} — {esc(title) or '—'}: {n}" for i, (code, title, n) in enumerate(top, 1)]
     lines += [
         "",
         "💰 <b>Daromad</b>",
         f"• Tasdiqlangan: <b>{paid_n}</b> ta • <b>{money(int(revenue))}</b> so'm • to'lagan odam: {payers}",
         f"• ⏳ Kutilmoqda: {waiting} • ❌ Rad etilgan: {rejected}",
     ]
-    lines += [f"  • {name}: {n} ta — {money(int(s))} so'm" for name, n, s in per_plan]
+    lines += [f"  • {esc(name)}: {n} ta — {money(int(s))} so'm" for name, n, s in per_plan]
     if locked:
         rate = f" ({converted / len(locked) * 100:.1f}%)" if locked else ""
         lines += [

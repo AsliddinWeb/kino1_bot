@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.db.models import JoinRequest, RequiredChannel
 from app.redis_client import get_redis
+from app.utils.text import esc
 
 log = logging.getLogger("kinobot.channels")
 
@@ -32,8 +33,8 @@ async def _report_problem(bot: Bot, ch: RequiredChannel, error: Exception) -> No
     if not await get_redis().set(f"chan_err:{ch.chat_id}", "1", ex=ERROR_NOTICE_SECONDS, nx=True):
         return
     text = (
-        f"⚠️ <b>Majburiy kanalni tekshirib bo'lmadi</b>\n📢 {ch.title} (<code>{ch.chat_id}</code>)\n"
-        f"Sabab: {error}\n\nBot kanalda admin ekanini tekshiring. Shu vaqtgacha bu kanal talab qilinmaydi."
+        f"⚠️ <b>Majburiy kanalni tekshirib bo'lmadi</b>\n📢 {esc(ch.title)} (<code>{ch.chat_id}</code>)\n"
+        f"Sabab: {esc(error)}\n\nBot kanalda admin ekanini tekshiring. Shu vaqtgacha bu kanal talab qilinmaydi."
     )
     for admin_id in settings.superusers:
         try:

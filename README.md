@@ -212,10 +212,15 @@ for t in smoke smoke_movies smoke_channels smoke_vip smoke_reminders smoke_promo
     -e WEBHOOK_BASE_URL=https://kino1.neonsoft.uz -e WEBHOOK_SECRET=testsecret \
     -v "$PWD/tests:/app/tests" bot python -m tests.$t | tail -1
 done
-docker compose run --rm --no-deps -e THROTTLE_LIMIT=3 -v "$PWD/tests:/app/tests" bot python -m tests.smoke_spam | tail -1
+for t in smoke_spam smoke_robust; do
+  docker compose run --rm --no-deps -e THROTTLE_LIMIT=3 -v "$PWD/tests:/app/tests" bot python -m tests.$t | tail -1
+done
 ```
 
 > Testlar bazadagi ma'lumotlarni tozalaydi — **ishlayotgan (production) bazada ishga tushirmang.**
+>
+> Soxta Telegram har bir yuborilgan xabarni Telegram kabi tekshiradi (HTML teglari, `<` `&` belgilari, 1024/4096 limit).
+> Xato bo'lsa test `❌ HTML XATO` bilan yiqiladi.
 
 ## 6. Tuzilma
 

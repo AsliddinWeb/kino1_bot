@@ -21,6 +21,7 @@ from app.services.audit import log_action
 from app.services.delivery import build_card, title_for
 from app.services.storage import StorageError, is_video_message, store_video
 from app.states.movies import AddEpisodes, AddMovie, AddVariant, EditMovie, FindMovie
+from app.utils.text import esc, tg_len
 
 router = Router(name="admin_movies")
 router.message.filter(HasPerm("movies"))
@@ -147,7 +148,7 @@ async def add_movie_video(message: Message, state: FSMContext, session: AsyncSes
     except StorageError as e:
         return await message.answer(f"❌ {e}", reply_markup=cancel_kb())
     await state.update_data(video=[stored.chat_id, stored.message_id, stored.unique_id])
-    await message.answer(f"✅ Video saqlandi ({stored.channel_title}).{FALLBACK_NOTE if stored.fallback else ''}")
+    await message.answer(f"✅ Video saqlandi ({esc(stored.channel_title)}).{FALLBACK_NOTE if stored.fallback else ''}")
     await go_step(message, state, "title_uz")
 
 
@@ -235,10 +236,12 @@ async def show_confirm(target: Message, state: FSMContext, session: AsyncSession
     code = data.get("code") or await svc.new_code(session)
     await state.update_data(code=code)   # tasdiqlashda ko'rsatilgan kod saqlanganida ham shu bo'lsin
     draft = _draft_movie(data, code)
-    preview = "👀 <b>Tekshiring:</b>\n\n" + build_card(draft, "uz", admin=True)
+    prefix = "👀 <b>Tekshiring:</b>\n\n"
+    # reserve: poster bo'lsa sarlavha 1024 belgidan oshmasin (kesib qo'yish HTML ni buzardi)
+    preview = prefix + build_card(draft, "uz", reserve=tg_len(prefix), admin=True)
     kb = confirm_kb(bool(data.get("vip_only")))
     if draft.poster_file_id:
-        await target.answer_photo(draft.poster_file_id, caption=preview[:1024], reply_markup=kb)
+        await target.answer_photo(draft.poster_file_id, caption=preview, reply_markup=kb)
     else:
         await target.answer(preview, reply_markup=kb)
 

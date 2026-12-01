@@ -19,6 +19,7 @@ from app.services.audit import log_action
 from app.services.lookup import resolve_user
 from app.services.roles import PERMISSIONS, get_permissions, is_superuser
 from app.states.admin import AddAdmin
+from app.utils.text import esc
 
 router = Router(name="admin_admins")
 router.message.filter(IsSuperuser())
@@ -41,7 +42,7 @@ def cancel_kb() -> Markup:
 
 async def label(session: AsyncSession, admin_id: int) -> str:
     u = await session.get(User, admin_id)
-    name = f"@{u.username}" if u and u.username else (u.full_name if u and u.full_name else "—")
+    name = f"@{u.username}" if u and u.username else (esc(u.full_name) if u and u.full_name else "—")
     return f"{name} (<code>{admin_id}</code>)"
 
 

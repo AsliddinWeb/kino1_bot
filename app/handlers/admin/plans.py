@@ -16,6 +16,7 @@ from app.locales import t
 from app.services.audit import log_action
 from app.services.vip import money
 from app.states.billing import AddPlan, EditPlan
+from app.utils.text import esc
 
 router = Router(name="admin_plans")
 router.message.filter(HasPerm("plans"))
@@ -40,7 +41,7 @@ def cancel_kb() -> Markup:
 
 def describe(p: Plan) -> str:
     duration = "👑 umrbod" if p.is_lifetime else f"{p.days} kun"
-    return f"{p.emoji} {p.name_uz} — {money(p.price)} so'm ({duration})"
+    return f"{esc(p.emoji)} {esc(p.name_uz)} — {money(p.price)} so'm ({duration})"  # HTML matnlar uchun
 
 
 @router.message(text_is("adm_plans"))
@@ -96,7 +97,7 @@ async def show_plan(target: Message, session: AsyncSession, plan_id: int) -> Non
     rows.append([Btn(text="⏸ To'xtatish" if p.is_active else "▶️ Yoqish", callback_data=f"apx:{p.id}")])
     rows.append([Btn(text="🗑 O'chirish", callback_data=f"apd:{p.id}"), Btn(text="🔙 Orqaga", callback_data="aplist")])
     await target.edit_text(
-        f"{'✅' if p.is_active else '⏸'} <b>{describe(p)}</b>\nRus nomi: {p.name_ru}", reply_markup=Markup(inline_keyboard=rows)
+        f"{'✅' if p.is_active else '⏸'} <b>{describe(p)}</b>\nRus nomi: {esc(p.name_ru)}", reply_markup=Markup(inline_keyboard=rows)
     )
 
 

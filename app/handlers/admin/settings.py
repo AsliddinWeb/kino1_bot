@@ -17,6 +17,7 @@ from app.scheduler.reminders import DEFAULT_PAY_EXPIRE_HOURS, DEFAULT_PAY_SCHEDU
 from app.services.audit import log_action
 from app.services.settings_store import get_setting, reset_setting, set_setting
 from app.states.admin import SettingEdit
+from app.utils.text import esc
 
 router = Router(name="admin_settings")
 router.message.filter(HasPerm("settings"))
@@ -165,6 +166,17 @@ async def edit_value(message: Message, state: FSMContext, session: AsyncSession)
     value, error = SETTINGS[key][2](message.text)
     if error:
         return await message.answer(f"⚠️ {error}", reply_markup=cancel_kb())
+    if key.startswith("text_welcome_"):
+        # Matn HTML sifatida yuboriladi: noto'g'ri teg yoki yolg'iz < & bo'lsa, /start hammaga ishlamay qolardi
+        try:
+            await message.answer("👀 <b>Ko'rinishi:</b>\n\n" + value.format(name=esc(message.from_user.full_name)))
+        except TelegramBadRequest as e:
+            return await message.answer(
+                f"⚠️ Matnni Telegram qabul qilmadi: {esc(e.message)}\n"
+                "<code>&lt;</code>, <code>&gt;</code>, <code>&amp;</code> belgilarini ishlatmang yoki tegni to'g'ri yopib yozing "
+                "(masalan <code>&lt;b&gt;qalin&lt;/b&gt;</code>).",
+                reply_markup=cancel_kb(),
+            )
     await set_setting(session, key, value)
     await log_action(session, message.from_user.id, "setting.edit", "setting", key, {"value": value[:80]})
     await state.clear()

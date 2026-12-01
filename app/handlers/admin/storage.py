@@ -15,6 +15,7 @@ from app.locales import t
 from app.services import storage
 from app.services.audit import log_action
 from app.states.channels import AddStorage
+from app.utils.text import esc
 
 router = Router(name="admin_storage")
 router.message.filter(HasPerm("movies"))
@@ -54,7 +55,7 @@ async def show_list(target: Message, session: AsyncSession, edit: bool = False) 
         rows = []
         for c in channels:
             mark = "⭐" if c.is_default and c.is_active else ("✅" if c.is_active else "⏸")
-            lines.append(f"{mark} {c.title}")
+            lines.append(f"{mark} {esc(c.title)}")
             rows.append([Btn(text=f"{mark} {c.title}", callback_data=f"sc:{c.id}")])
         lines.append("\n⭐ — asosiy: yangi videolar shu kanalga tushadi. Asosiy ishlamasa, bot boshqa faol kanalga o'tadi.")
         text = "\n".join(lines)
@@ -96,7 +97,7 @@ async def show_card(target: Message, session: AsyncSession, channel_id: int) -> 
     )
     rows.append([Btn(text="🗑 O'chirish", callback_data=f"scr:{ch.id}"), Btn(text="🔙 Orqaga", callback_data="sclist")])
     await target.edit_text(
-        f"🗄 <b>{ch.title}</b>\n🆔 <code>{ch.chat_id}</code>\n📶 Holat: {status}\n🎞 Bu kanaldagi videolar: <b>{videos}</b>",
+        f"🗄 <b>{esc(ch.title)}</b>\n🆔 <code>{ch.chat_id}</code>\n📶 Holat: {status}\n🎞 Bu kanaldagi videolar: <b>{videos}</b>",
         reply_markup=Markup(inline_keyboard=rows),
     )
 
@@ -153,7 +154,7 @@ async def remove(call: CallbackQuery, session: AsyncSession) -> None:
             f"\n\n⚠️ Bu kanalda <b>{videos}</b> ta video bor. Ular ro'yxatdan o'chirilgach ham foydalanuvchilarga "
             "yuboriladi, lekin botni kanaldan chiqarmang va kanalni o'chirmang."
         ) if videos else ""
-        await call.message.edit_text(f"⚠️ <b>{ch.title}</b> ro'yxatdan o'chirilsinmi?{warn}", reply_markup=kb)
+        await call.message.edit_text(f"⚠️ <b>{esc(ch.title)}</b> ro'yxatdan o'chirilsinmi?{warn}", reply_markup=kb)
         return await call.answer()
     await session.execute(delete(StorageChannel).where(StorageChannel.id == ch.id))
     await storage.ensure_default(session)
@@ -201,10 +202,10 @@ async def _register(bot: Bot, session: AsyncSession, admin_id: int, ref: int | s
         return False, "⚠️ Bu kanal emas.", None
     ok, info = await check_channel(bot, chat.id)
     if not ok:
-        return False, f"❌ <b>{chat.title}</b>: {info}. Botni kanalga admin qiling va qayta yuboring.", None
+        return False, f"❌ <b>{esc(chat.title)}</b>: {esc(info)}. Botni kanalga admin qiling va qayta yuboring.", None
     channel = await storage.add_channel(session, chat.id, chat.title or str(chat.id))
     await log_action(session, admin_id, "storage.add", "storage", channel.id, {"chat_id": chat.id})
-    return True, f"✅ <b>{channel.title}</b> storage kanallarga qo'shildi.", channel
+    return True, f"✅ <b>{esc(channel.title)}</b> storage kanallarga qo'shildi.", channel
 
 
 @router.message(AddStorage.ref)

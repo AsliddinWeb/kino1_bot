@@ -17,6 +17,7 @@ from app.services import referrals
 from app.services.audit import log_action
 from app.services.settings_store import set_setting
 from app.states.promo import SetRefBonus
+from app.utils.text import esc
 
 router = Router(name="admin_referral")
 router.message.filter(HasPerm("referral"))
@@ -112,6 +113,6 @@ async def top(message: Message, session: AsyncSession) -> None:
     lines = ["🏆 <b>Eng ko'p taklif qilganlar:</b>\n"]
     for i, (uid, count, bonus) in enumerate(rows, 1):
         u = names.get(uid)
-        label = f"@{u.username}" if u and u.username else (u.full_name if u else str(uid))
+        label = f"@{u.username}" if u and u.username else (esc(u.full_name) if u else str(uid))
         lines.append(f"{i}. {label} (<code>{uid}</code>) — {count} ta • {bonus} kun")
     await message.answer("\n".join(lines))

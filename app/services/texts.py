@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.locales import t
 from app.services.settings_store import get_setting
+from app.utils.text import esc
 
 
 async def welcome(session: AsyncSession, lang: str, name: str) -> str:
@@ -10,7 +11,7 @@ async def welcome(session: AsyncSession, lang: str, name: str) -> str:
     raw = await get_setting(session, f"text_welcome_{lang}", "")
     if raw:
         try:
-            return raw.format(name=name)
+            return raw.format(name=esc(name))
         except (KeyError, IndexError, ValueError):
             pass  # noto'g'ri shablon bo'lsa, standart matn
-    return t(lang, "welcome", name=name)
+    return t(lang, "welcome", name=esc(name))

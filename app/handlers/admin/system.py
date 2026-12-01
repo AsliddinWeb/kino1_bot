@@ -14,6 +14,7 @@ from app.services import exporter
 from app.services.audit import log_action
 from app.services.settings_store import get_setting, set_setting
 from app.utils.timefmt import fmt_dt
+from app.utils.text import esc
 
 router = Router(name="admin_system")
 router.message.filter(IsSuperuser())
@@ -33,9 +34,9 @@ async def audit_page(session: AsyncSession, page: int) -> tuple[str, Markup | No
     lines = [f"🧾 <b>Audit log</b> — {total} ta yozuv (sahifa {page + 1})\n"]
     for r in rows:
         u = users.get(r.admin_id)
-        who = f"@{u.username}" if u and u.username else str(r.admin_id)
+        who = f"@{u.username}" if u and u.username else str(r.admin_id)  # username: faqat lotin/raqam/_
         target = f" → {r.target_type}#{r.target_id}" if r.target_type else ""
-        details = f"\n   <i>{str(r.details)[:70]}</i>" if r.details else ""
+        details = f"\n   <i>{esc(str(r.details)[:70])}</i>" if r.details else ""
         lines.append(f"🕒 {fmt_dt(r.created_at)} • {who}\n   <b>{r.action}</b>{target}{details}")
     nav = []
     if page > 0:

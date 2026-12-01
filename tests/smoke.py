@@ -4,8 +4,12 @@ Ishga tushirish (docker compose db+redis ishlab turganda):
     docker compose run --rm --no-deps -v "$PWD/tests:/app/tests" bot python -m tests.smoke
 """
 import asyncio
+import atexit
+import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
+from html.parser import HTMLParser
 
 from aiogram import Bot
 from aiogram.client.session.base import BaseSession
@@ -22,9 +26,57 @@ from app.config import settings
 from app.db.models import Ban, User
 from app.db.session import session_factory
 from app.main import build_dispatcher
+from app.utils.text import tg_len
 
 SENT: list[tuple[str, dict]] = []
 _mid = 1000
+
+# ---- HTML tekshiruvchi: Telegram HTML rejimidagidek. Xato bo'lsa haqiqiy Telegram xabarni umuman yubormaydi.
+TG_TAGS = ("b", "strong", "i", "em", "u", "ins", "s", "strike", "del", "span", "tg-spoiler", "a", "code", "pre",
+           "blockquote", "tg-emoji")
+HTML_ERRORS: list[str] = []          # kutilmagan xatolar — test oxirida yiqiladi
+EXPECTED_HTML_ERRORS: list[str] = []
+EXPECT_BAD_HTML = False              # test ataylab noto'g'ri HTML yuborayotganda True qiladi
+
+
+class _TagChecker(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.stack: list[str] = []
+        self.errors: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag not in TG_TAGS:
+            self.errors.append(f"ruxsat etilmagan teg <{tag}>")
+        self.stack.append(tag)
+
+    def handle_endtag(self, tag):
+        if not self.stack or self.stack[-1] != tag:
+            self.errors.append(f"noto'g'ri yopilgan </{tag}>")
+        else:
+            self.stack.pop()
+
+
+def html_problem(text: str) -> str | None:
+    if m := re.search(r"&(?!(?:lt|gt|amp|quot|#\d+|#x[0-9a-fA-F]+);)", text):
+        return f"yolg'iz '&' ({text[max(0, m.start() - 15):m.start() + 15]!r})"
+    if m := re.search(r"<(?!/?(?:%s)\b)" % "|".join(map(re.escape, TG_TAGS)), text):
+        return f"yolg'iz '<' ({text[max(0, m.start() - 15):m.start() + 15]!r})"
+    checker = _TagChecker()
+    checker.feed(text)
+    checker.close()
+    if checker.errors:
+        return checker.errors[0]
+    if checker.stack:
+        return f"yopilmagan teg <{checker.stack[-1]}>"
+    return None
+
+
+@atexit.register
+def _fail_on_html_errors() -> None:
+    if HTML_ERRORS:
+        print(f"❌ HTML XATOLARI ({len(HTML_ERRORS)}): " + " | ".join(HTML_ERRORS[:5]))
+        os._exit(1)
 
 # Kanal testlari uchun sozlanadigan "Telegram holati"
 FAKE_CHATS: dict = {}                     # chat_id yoki "@username" -> Chat
@@ -32,6 +84,7 @@ FAKE_MEMBERS: dict[tuple[int, int], str] = {}  # (chat_id, user_id) -> status
 FAKE_BROKEN: set[int] = set()             # get_chat_member xato beradigan kanallar
 FAKE_BOT_NOT_ADMIN: set[int] = set()      # bot admin bo'lmagan kanallar
 FAKE_FORBIDDEN: set[int] = set()          # botni bloklagan foydalanuvchilar (SendMessage/CopyMessage xato beradi)
+FAKE_SOURCE_GONE: set[int] = set()        # shu chat_id DAN nusxalab bo'lmaydi (kanaldagi post o'chirilgan)
 FAKE_COPY_FAIL: set[int] = set()          # shu chat_id ga CopyMessage xato beradi (kanalga yuborib bo'lmaydi)
 FAKE_RETRY: dict[int, int] = {}           # chat_id -> nechta marta RetryAfter (flood) xatosi berilsin
 
@@ -56,6 +109,17 @@ class FakeSession(BaseSession):
         global _mid
         data = method.model_dump(exclude_none=True)
         name = type(method).__name__
+        for field, limit in (("text", 4096), ("caption", 1024)):
+            value = data.get(field)
+            if isinstance(value, str):
+                problem = html_problem(value) or (
+                    f"{field} juda uzun ({tg_len(value)} > {limit})" if tg_len(value) > limit else None
+                )
+                if problem:
+                    (EXPECTED_HTML_ERRORS if EXPECT_BAD_HTML else HTML_ERRORS).append(f"{name}: {problem}")
+                    if not EXPECT_BAD_HTML:
+                        print(f"❌ HTML XATO ({name}): {problem}")
+                    raise TelegramBadRequest(method=method, message=f"Bad Request: can't parse entities: {problem}")
         if name == "SendMessage" and data.get("chat_id") in FAKE_FORBIDDEN:
             raise TelegramForbiddenError(method=method, message="Forbidden: bot was blocked by the user")
         if name != "CopyMessage":
@@ -68,6 +132,8 @@ class FakeSession(BaseSession):
             )
         if name == "CopyMessage":
             chat = data.get("chat_id")
+            if data.get("from_chat_id") in FAKE_SOURCE_GONE:
+                raise TelegramBadRequest(method=method, message="Bad Request: message to copy not found")
             if chat in FAKE_COPY_FAIL:
                 raise TelegramBadRequest(method=method, message="Bad Request: not enough rights to send messages to the chat")
             if chat in FAKE_FORBIDDEN:

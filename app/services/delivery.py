@@ -10,10 +10,13 @@ from app.db.models import Episode, Movie, User, VideoFile
 from app.keyboards.movies import (
     LANG_LABEL, episode_nav_kb, episodes_kb, movie_langs_kb, seasons_kb, vip_buy_kb,
 )
+from app.config import settings
 from app.locales import t
+from app.redis_client import get_redis
 from app.services import ads, referrals, stats
 from app.services import movies as svc
 from app.services.access import passes_subscription_gate
+from app.utils.text import esc, tg_len
 
 log = logging.getLogger("kinobot.delivery")
 
@@ -21,7 +24,8 @@ CAPTION_LIMIT = 1024
 
 
 def title_for(movie: Movie, lang: str) -> str:
-    return (movie.title_ru if lang == "ru" and movie.title_ru else movie.title_uz) or f"#{movie.code}"
+    """Kino nomi, HTML uchun escape qilingan (barcha chaqiruvlar HTML xabarlarda)."""
+    return esc((movie.title_ru if lang == "ru" and movie.title_ru else movie.title_uz) or f"#{movie.code}")
 
 
 def desc_for(movie: Movie, lang: str) -> str | None:
@@ -36,9 +40,9 @@ def build_card(movie: Movie, lang: str, reserve: int = 0, admin: bool = False) -
     if movie.year:
         lines.append(t(lang, "card_year", v=movie.year))
     if movie.genres:
-        lines.append(t(lang, "card_genres", v=movie.genres))
+        lines.append(t(lang, "card_genres", v=esc(movie.genres)))
     if movie.duration:
-        lines.append(t(lang, "card_duration", v=movie.duration))
+        lines.append(t(lang, "card_duration", v=esc(movie.duration)))
     langs = sorted({f.lang for f in (movie.files or [])})
     if langs:
         lines.append(t(lang, "card_lang", v=" / ".join(LANG_LABEL[x] for x in langs)))  # bayroq + to'liq nom
@@ -50,10 +54,25 @@ def build_card(movie: Movie, lang: str, reserve: int = 0, admin: bool = False) -
     head = "\n".join(lines)
     desc = desc_for(movie, lang)
     if desc:
-        room = CAPTION_LIMIT - reserve - len(head) - 6
-        if room > 20:
-            short = desc if len(desc) <= room else desc[: room - 1].rstrip() + "…"
-            head += f"\n\n📝 {short}"
+        budget = CAPTION_LIMIT - reserve
+
+        def fits(text: str) -> bool:
+            return tg_len(f"{head}\n\n📝 {text}") <= budget
+
+        if fits(esc(desc)):
+            head += f"\n\n📝 {esc(desc)}"
+        else:
+            # Eng uzun sig'adigan qismini ikkilik qidiruv bilan topamiz. Xom matn kesiladi, keyin escape qilinadi:
+            # HTML entity (&amp;) o'rtasidan kesilib qolmasin.
+            lo, hi = 0, len(desc)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if fits(esc(desc[:mid].rstrip()) + "…"):
+                    lo = mid
+                else:
+                    hi = mid - 1
+            if lo >= 20:
+                head += f"\n\n📝 {esc(desc[:lo].rstrip())}…"
     return head
 
 
@@ -70,8 +89,29 @@ async def send_card(bot: Bot, chat_id: int, movie: Movie, lang: str, reply_marku
         await bot.send_message(chat_id, text, reply_markup=reply_markup)
 
 
+MISSING_NOTICE_SECONDS = 6 * 3600
+
+
+async def _report_missing(bot: Bot, f: VideoFile, label: str, error: Exception) -> None:
+    """Video kanaldan yuborilmasa (post o'chirilgan / bot admin emas) superuserga xabar (6 soatda 1 marta)."""
+    if not await get_redis().set(f"vidmiss:{f.id}", "1", ex=MISSING_NOTICE_SECONDS, nx=True):
+        return
+    text = (
+        f"⚠️ <b>Video foydalanuvchiga yuborilmadi</b>\n🎬 {label}\n"
+        f"🗄 Storage: <code>{f.storage_chat_id}</code> • post <code>{f.message_id}</code>\n"
+        f"Sabab: {esc(error)}\n\nKanaldagi post o'chirilgan yoki bot kanalda admin emas. "
+        "Videoni qayta yuklang («🌐 Til varianti qo'shish») yoki «🗄 Storage kanallar → 🧪 Tekshirish»."
+    )
+    for admin_id in settings.superusers:
+        try:
+            await bot.send_message(admin_id, text)
+        except TelegramAPIError:
+            pass
+
+
 async def _copy_video(
-    bot: Bot, chat_id: int, f: VideoFile, caption: str, protect: bool, markup: InlineKeyboardMarkup | None
+    bot: Bot, chat_id: int, f: VideoFile, caption: str, protect: bool, markup: InlineKeyboardMarkup | None,
+    label: str = "",
 ) -> bool:
     try:
         await bot.copy_message(
@@ -80,6 +120,7 @@ async def _copy_video(
         return True
     except TelegramAPIError as e:
         log.error("Video yuborilmadi (storage %s / msg %s): %s", f.storage_chat_id, f.message_id, e)
+        await _report_missing(bot, f, label, e)
         return False
 
 
@@ -98,10 +139,11 @@ async def send_movie_video(
         await bot.send_message(chat_id, t(lang, "video_missing"))
         return
     tag = await _bot_tag(bot)
-    caption = build_card(movie, lang, reserve=len(tag)) + tag
+    caption = build_card(movie, lang, reserve=tg_len(tag)) + tag
     ok = await _copy_video(
         bot, chat_id, f, caption, protect=not user.is_vip,
         markup=_merge_markup(movie_langs_kb(movie.id, movie.files, f.lang), extra_markup),
+        label=f"{title_for(movie, lang)} (kod {movie.code}, {f.lang})",
     )
     if ok:
         await svc.register_view(session, user.id, movie.id)
@@ -176,7 +218,8 @@ async def send_episode(
         + await _bot_tag(bot)
     )
     ok = await _copy_video(
-        bot, chat_id, f, caption, protect=not user.is_vip, markup=episode_nav_kb(episode, lang, prev_id, next_id, f.lang)
+        bot, chat_id, f, caption, protect=not user.is_vip, markup=episode_nav_kb(episode, lang, prev_id, next_id, f.lang),
+        label=f"{title_for(movie, lang)} (kod {movie.code}), {episode.season.number}-fasl {episode.number}-qism ({f.lang})",
     )
     if ok:
         await svc.register_view(session, user.id, movie.id, episode.id)

@@ -23,6 +23,7 @@ from app.services.roles import has_permission, is_admin
 from app.services.vip import grant_days, money
 from app.states.admin import FindUser, UserMessage
 from app.utils.timefmt import fmt_dt
+from app.utils.text import esc
 
 router = Router(name="admin_users")
 router.message.filter(HasPerm("users"))
@@ -120,9 +121,9 @@ async def build_card(session: AsyncSession, user_id: int, admin_id: int) -> tupl
         vip = "❌ yo'q"
     ban_line = "✅ yo'q"
     if ban:
-        ban_line = f"🚫 {fmt_dt(ban.expires_at) + ' gacha' if ban.expires_at else 'doimiy'} — {ban.reason or 'sababsiz'}"
+        ban_line = f"🚫 {fmt_dt(ban.expires_at) + ' gacha' if ban.expires_at else 'doimiy'} — {esc(ban.reason) or 'sababsiz'}"
     text = (
-        f"👤 <b>{u.full_name or '—'}</b>{' • 👮 admin' if admin_flag else ''}\n"
+        f"👤 <b>{esc(u.full_name) or '—'}</b>{' • 👮 admin' if admin_flag else ''}\n"
         f"🆔 <code>{u.id}</code> • {'@' + u.username if u.username else 'username yo`q'}\n"
         f"🌐 Til: {u.lang or 'tanlanmagan'} • 📅 Qo'shilgan: {fmt_dt(u.created_at, with_time=False)}\n"
         f"🕒 Oxirgi faollik: {fmt_dt(u.last_active)}\n"
@@ -255,9 +256,9 @@ async def history(call: CallbackQuery, session: AsyncSession) -> None:
         )
     ).all()
     lines = [f"📜 <b>Tarix</b> (<code>{uid}</code>)\n", "💳 <b>To'lovlar:</b>"]
-    lines += [f"{STATUS.get(p.status, '•')} #{p.id} {name} — {money(p.amount)} so'm" for p, name in pays] or ["—"]
+    lines += [f"{STATUS.get(p.status, '•')} #{p.id} {esc(name)} — {money(p.amount)} so'm" for p, name in pays] or ["—"]
     lines += ["", "👀 <b>Oxirgi ko'rganlari:</b>"]
-    lines += [f"🎬 {code} • {title or '—'} • {fmt_dt(at)}" for code, title, at in views] or ["—"]
+    lines += [f"🎬 {code} • {esc(title) or '—'} • {fmt_dt(at)}" for code, title, at in views] or ["—"]
     await call.answer()
     await call.message.answer("\n".join(lines))
 
@@ -277,7 +278,7 @@ async def vip_list(message: Message, session: AsyncSession) -> None:
         return await message.answer("📭 Hozircha VIP foydalanuvchilar yo'q.")
     lines = ["🏅 <b>VIP foydalanuvchilar</b> (oxirgi 30 ta):\n"]
     for u in rows:
-        name = f"@{u.username}" if u.username else (u.full_name or "—")
+        name = f"@{u.username}" if u.username else (esc(u.full_name) or "—")
         until = "👑 umrbod" if u.is_lifetime else f"🟢 {fmt_dt(u.vip_until, with_time=False)} gacha"
         lines.append(f"{name} (<code>{u.id}</code>) — {until}")
     await message.answer("\n".join(lines))

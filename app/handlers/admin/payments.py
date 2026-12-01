@@ -21,6 +21,7 @@ from app.services.audit import log_action
 from app.services.review import admin_label, finalize_review, reasons_kb, review_kb, send_for_review
 from app.services.settings_store import get_contact
 from app.utils.timefmt import fmt_dt
+from app.utils.text import esc
 
 log = logging.getLogger("kinobot.payments")
 router = Router(name="admin_payments")
@@ -129,7 +130,7 @@ async def approve(call: CallbackQuery, session: AsyncSession) -> None:
     until_text = fmt_dt(until) if until else t(lang, "until_lifetime")
     try:
         await call.bot.send_message(
-            user.id, t(lang, "vip_granted", plan=vip.plan_name(plan, lang), until=until_text)
+            user.id, t(lang, "vip_granted", plan=esc(vip.plan_name(plan, lang)), until=until_text)
         )
     except TelegramAPIError as e:
         log.warning("Foydalanuvchiga VIP xabari yuborilmadi (%s): %s", user.id, e)

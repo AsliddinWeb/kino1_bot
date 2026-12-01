@@ -6,6 +6,7 @@ from redis.asyncio import Redis
 
 from app.db.models import User
 from app.locales import DEFAULT_LANG, t
+from app.middlewares.throttling import ADMIN_CACHE_KEY
 from app.services.bans import get_active_ban
 from app.services.roles import is_admin, is_superuser
 from app.services.settings_store import get_setting
@@ -30,6 +31,22 @@ class UserMiddleware(BaseMiddleware):
         session = data["session"]
         bot = data["bot"]
         now = datetime.now(timezone.utc)
+
+        # Faqat bot bilan shaxsiy muloqot foydalanuvchi yaratadi va ban/texnik rejimga tushadi.
+        # Guruh xabarlari (bot admin bo'lgan guruhda hammasi keladi), kanal zayavkalari, kanal a'zoligi
+        # o'zgarishlari, cheklar guruhidagi tugmalar — foydalanuvchi yozuvini yaratmaydi.
+        msg, call = event.message, event.callback_query
+        private = (
+            (msg is not None and msg.chat.type == "private")
+            or (call is not None and (call.message is None or call.message.chat.type == "private"))
+            or (event.my_chat_member is not None and event.my_chat_member.chat.type == "private")
+        )
+        if not private:
+            if msg is not None:
+                return await handler(event, data)  # guruh xabari: routerlar baribir faqat shaxsiy chatni qabul qiladi
+            admin = await is_admin(session, tg_user.id)
+            data.update(lang=DEFAULT_LANG, is_admin=admin, is_superuser=is_superuser(tg_user.id))
+            return await handler(event, data)
 
         user = await session.get(User, tg_user.id)
         if user is None:
@@ -64,7 +81,10 @@ class UserMiddleware(BaseMiddleware):
         data.update(user=user, lang=lang, is_admin=admin, is_superuser=is_superuser(user.id))
 
         if admin:
+            await self.redis.set(ADMIN_CACHE_KEY.format(user.id), "1", ex=600)  # throttling adminni tanisin
             return await handler(event, data)
+        if msg is None and call is None:
+            return await handler(event, data)  # masalan, botni bloklash/blokdan chiqarish — ban/texnik rejimsiz
 
         # --- Ban ---
         ban = await get_active_ban(session, user.id)

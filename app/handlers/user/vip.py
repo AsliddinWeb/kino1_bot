@@ -14,6 +14,7 @@ from app.services.review import default_targets, send_for_review
 from app.services.settings_store import get_contact
 from app.services.vip import active_cards, active_plans, money, plan_name
 from app.utils.timefmt import fmt_dt
+from app.utils.text import esc
 
 router = Router(name="user_vip")
 
@@ -90,7 +91,9 @@ async def send_instructions(
 ) -> None:
     """Karta ma'lumotlari va to'lov ko'rsatmasini yuboradi."""
     cards = await active_cards(session)
-    cards_text = "\n\n".join(t(lang, "pay_card", bank=c.bank_name, number=c.number, holder=c.holder) for c in cards)
+    cards_text = "\n\n".join(
+        t(lang, "pay_card", bank=esc(c.bank_name), number=esc(c.number), holder=esc(c.holder)) for c in cards
+    )
     promo_line = ""
     if payment.promo_id:
         promo = await session.get(PromoCode, payment.promo_id)
@@ -102,7 +105,7 @@ async def send_instructions(
     await bot.send_message(
         chat_id,
         t(
-            lang, "pay_instructions", plan=plan_name(plan, lang), amount=money(payment.amount), id=payment.id,
+            lang, "pay_instructions", plan=esc(plan_name(plan, lang)), amount=money(payment.amount), id=payment.id,
             cards=cards_text, promo_line=promo_line,
         ),
         reply_markup=kb,
