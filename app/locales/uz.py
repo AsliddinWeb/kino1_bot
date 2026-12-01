@@ -175,12 +175,12 @@ T = {
     "btn_admin": "🛠 Admin panel",
     "btn_settings": "⚙️ Sozlamalar",
     "btn_change_lang": "🌐 Tilni o'zgartirish",
-    "settings_title": "⚙️ <b>Sozlamalar</b>\n\n🌐 Til: {language}\n🔔 Eslatmalar: {notify}\n\nKerakli bo'limni tanlang 👇",
+    "settings_title": "⚙️ <b>Sozlamalar</b>\n\n🌐 Til: {language}\n🔔 Bildirishnomalar: {notify}\n\nKerakli bo'limni tanlang 👇",
     "notify_on": "✅ yoqilgan",
     "notify_off": "❌ o'chirilgan",
-    "btn_notify_off": "🔕 Eslatmalarni o'chirish",
-    "btn_notify_on": "🔔 Eslatmalarni yoqish",
-    "notify_hint": "ℹ️ Eslatmalar — tugallanmagan to'lov va VIP muddati tugashi haqidagi xabarlar.",
+    "btn_notify_off": "🔕 Bildirishnomalarni o'chirish",
+    "btn_notify_on": "🔔 Bildirishnomalarni yoqish",
+    "notify_hint": "ℹ️ Bildirishnomalar — tugallanmagan to'lov va VIP muddati tugashi haqidagi xabarlar.",
     # --- Profil ---
     "profile": (
         "👤 <b>Profilingiz</b>\n\n"

@@ -45,7 +45,8 @@ expect("webhook: secret da taqiqlangan belgi", "WEBHOOK_SECRET", webhook_secret=
 expect("polling rejimida webhook sozlamalari shart emas", None, bot_mode="polling", webhook_base_url="", webhook_secret="")
 expect("STORAGE_CHANNEL_IDS bo'sh — normal (kanallar admin paneldan qo'shiladi)", None, storage_channel_ids="")
 assert check(storage_channel_ids="") == ([], []), "bo'sh STORAGE_CHANNEL_IDS ogohlantirish bermasligi kerak"
-expect("cheklar guruhi yo'q — faqat ogohlantirish", None, "PAYMENT_ADMIN_CHAT_ID", payment_admin_chat_id="")
+expect("PAYMENT_ADMIN_CHAT_ID bo'sh — normal (guruh admin paneldan tanlanadi)", None, payment_admin_chat_id="")
+assert check(payment_admin_chat_id="") == ([], [])
 expect("standart baza paroli — ogohlantirish", None, "POSTGRES_PASSWORD",
        database_url="postgresql+asyncpg://kino:change-me@db:5432/kino")
 

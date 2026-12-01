@@ -3,7 +3,7 @@ import html
 import re
 
 from aiogram import F, Router
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Markup, Message
@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.filters import HasPerm, text_is
 from app.handlers.admin.movies import MENU_TEXTS
+from app.handlers.admin.system import PAYMENT_GROUP_HELLO
 from app.locales import t
 from app.scheduler.reminders import DEFAULT_LOG_RETENTION_DAYS, DEFAULT_PAY_EXPIRE_HOURS, DEFAULT_PAY_SCHEDULE
 from app.services.audit import log_action
@@ -42,6 +43,13 @@ def v_hours(raw: str) -> tuple[str | None, str | None]:
 def v_retention(raw: str) -> tuple[str | None, str | None]:
     raw = raw.strip()
     return (raw, None) if raw.isdigit() and 30 <= int(raw) <= 3650 else (None, "30 dan 3650 gacha kun kiriting.")
+
+
+def v_chat(raw: str) -> tuple[str | None, str | None]:
+    raw = raw.strip()
+    if raw == "0" or re.fullmatch(r"-\d{5,}", raw):
+        return raw, None
+    return None, "Guruh ID sini yuboring (minus bilan boshlanadi, masalan -1001234567890) yoki 0 — shaxsiy chat."
 
 
 def v_contact(raw: str) -> tuple[str | None, str | None]:
@@ -76,6 +84,11 @@ SETTINGS = {
         "Kino ko'rishlar va reklama ko'rsatish/bosish yozuvlari shuncha kundan keyin o'chiriladi (har kuni).\n"
         "Kinoning umumiy ko'rishlar soni va reklama hisoblagichi saqlanadi; faqat davr bo'yicha statistika "
         "uchun ishlatiladigan batafsil yozuvlar o'chadi.",
+    ),
+    "payment_chat_id": (
+        "🧾 Cheklar guruhi (ID)", str(settings.payment_admin_chat_id or ""), v_chat,
+        "Odatda qo'lda yozish shart emas: botni guruhga qo'shsangiz, bot o'zi «cheklar guruhi qilaymi?» deb so'raydi.\n"
+        "<code>0</code> — cheklar superuserlarning shaxsiy chatiga tushadi. Bo'sh (standart) — .env dagi qiymat.",
     ),
     "support_contact": (
         "📞 Aloqa (@username)", settings.support_contact, v_contact,
@@ -177,6 +190,14 @@ async def edit_value(message: Message, state: FSMContext, session: AsyncSession)
     value, error = SETTINGS[key][2](message.text)
     if error:
         return await message.answer(f"⚠️ {error}", reply_markup=cancel_kb())
+    if key == "payment_chat_id" and value != "0":
+        try:  # bot shu guruhga yoza oladimi
+            await message.bot.send_message(int(value), PAYMENT_GROUP_HELLO)
+        except TelegramAPIError as e:
+            return await message.answer(
+                f"⚠️ Guruhga xabar yuborib bo'lmadi: {esc(e.message)}\nBot guruhda a'zo ekanini tekshiring.",
+                reply_markup=cancel_kb(),
+            )
     if key.startswith("text_welcome_"):
         # Matn HTML sifatida yuboriladi: noto'g'ri teg yoki yolg'iz < & bo'lsa, /start hammaga ishlamay qolardi
         try:

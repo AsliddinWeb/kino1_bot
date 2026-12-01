@@ -75,12 +75,12 @@ async def main():
     # ---- sozlamalar: til
     await feed(msg_update(USER, "⚙️ Sozlamalar"), "sozlamalar")
     assert any("Til: 🇺🇿 O'zbekcha" in x for x in texts()), SENT
-    assert any("Eslatmalar: ✅ yoqilgan" in x for x in texts()), SENT
-    assert inline_of() == [[("🌐 Tilni o'zgartirish", "set:lang")], [("🔕 Eslatmalarni o'chirish", "set:notify")]], inline_of()
+    assert any("Bildirishnomalar: ✅ yoqilgan" in x for x in texts()), SENT
+    assert inline_of() == [[("🌐 Tilni o'zgartirish", "set:lang")], [("🔕 Bildirishnomalarni o'chirish", "set:notify")]], inline_of()
     await feed(cb_update(USER, "set:notify"), "eslatmalarni o'chirish")
     edited = [d for n, d in SENT if n == "EditMessageText"][-1]
-    assert "Eslatmalar: ❌ o'chirilgan" in edited["text"] and "set:notify" in str(edited["reply_markup"]), edited
-    assert "🔔 Eslatmalarni yoqish" in str(edited["reply_markup"]), edited
+    assert "Bildirishnomalar: ❌ o'chirilgan" in edited["text"] and "set:notify" in str(edited["reply_markup"]), edited
+    assert "🔔 Bildirishnomalarni yoqish" in str(edited["reply_markup"]), edited
     async with session_factory() as s:
         assert (await s.get(User, USER)).notify_reminders is False
     await feed(cb_update(USER, "set:notify"), "eslatmalarni qayta yoqish")

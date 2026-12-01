@@ -6,11 +6,13 @@ import logging
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import InlineKeyboardButton as Btn, InlineKeyboardMarkup as Markup
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.db.models import Payment, Plan, User
 from app.redis_client import get_redis
 from app.services.payments import REJECT_REASONS
+from app.services.settings_store import get_setting
 from app.services.vip import money
 from app.utils.timefmt import fmt_dt
 from app.utils.text import esc
@@ -54,8 +56,17 @@ def review_caption(payment: Payment, user: User, plan: Plan, status_line: str = 
     )
 
 
-def default_targets() -> list[int]:
-    """Cheklar guruhi; ko'rsatilmagan bo'lsa superuserlarning shaxsiy chatlari."""
+PAYMENT_CHAT_KEY = "payment_chat_id"   # sozlama: guruh ID si; "0" — superuserlarning shaxsiy chati
+
+
+async def review_targets(session: AsyncSession) -> list[int]:
+    """Cheklar qayerga tushadi: admin panelda tanlangan guruh, bo'lmasa .env dagi PAYMENT_ADMIN_CHAT_ID,
+    u ham bo'lmasa superuserlarning shaxsiy chatlari."""
+    raw = await get_setting(session, PAYMENT_CHAT_KEY, "")
+    if raw == "0":
+        return sorted(settings.superusers)
+    if raw.lstrip("-").isdigit():
+        return [int(raw)]
     return [settings.payment_admin_chat_id] if settings.payment_admin_chat_id else sorted(settings.superusers)
 
 
@@ -68,13 +79,11 @@ async def _remember(payment_id: int, chat_id: int, message_id: int) -> None:
     await redis.set(key, json.dumps(items), ex=REVIEW_TTL)
 
 
-async def send_for_review(
-    bot: Bot, payment: Payment, user: User, plan: Plan, targets: list[int] | None = None
-) -> int:
+async def send_for_review(bot: Bot, payment: Payment, user: User, plan: Plan, targets: list[int]) -> int:
     """Chekni nishonlarga yuboradi. Muvaffaqiyatli yuborilganlar sonini qaytaradi."""
     caption = review_caption(payment, user, plan)
     ok = 0
-    for chat_id in targets or default_targets():
+    for chat_id in targets:
         try:
             if payment.receipt_type == "document":
                 msg = await bot.send_document(chat_id, payment.receipt_file_id, caption=caption, reply_markup=review_kb(payment.id))

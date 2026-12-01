@@ -9,7 +9,8 @@ from app.locales import DEFAULT_LANG, t
 from app.middlewares.throttling import ADMIN_CACHE_KEY
 from app.services.bans import get_active_ban
 from app.services.roles import is_admin, is_superuser
-from app.services.settings_store import get_setting
+from app.services.review import PAYMENT_CHAT_KEY, review_targets
+from app.services.settings_store import get_setting, set_setting
 from app.utils.start_payload import parse_start_payload
 from app.utils.timefmt import fmt_dt
 
@@ -43,6 +44,9 @@ class UserMiddleware(BaseMiddleware):
         )
         if not private:
             if msg is not None:
+                # Oddiy guruh supergroupga aylansa Telegram yangi ID beradi — cheklar guruhini kuzatib boramiz
+                if msg.migrate_to_chat_id and await review_targets(session) == [msg.chat.id]:
+                    await set_setting(session, PAYMENT_CHAT_KEY, str(msg.migrate_to_chat_id))
                 return await handler(event, data)  # guruh xabari: routerlar baribir faqat shaxsiy chatni qabul qiladi
             admin = await is_admin(session, tg_user.id)
             data.update(lang=DEFAULT_LANG, is_admin=admin, is_superuser=is_superuser(tg_user.id))

@@ -22,7 +22,7 @@ from app.locales import t
 from app.redis_client import get_redis
 from app.services import ads, promos
 from app.services.bans import get_active_ban
-from app.services.review import default_targets
+from app.services.review import review_targets
 from app.services.settings_store import get_setting
 from app.services.vip import money, plan_name
 from app.utils.timefmt import fmt_dt
@@ -210,7 +210,7 @@ async def process_admin_reminders(bot: Bot, now: datetime | None = None) -> int:
                 f"💰 {money(payment.amount)} so'm • 👤 <code>{payment.user_id}</code>"
             )
             kb = Markup(inline_keyboard=[[Btn(text="👁 Chekni ko'rish", callback_data=f"pv:{payment.id}")]])
-            for chat_id in default_targets():
+            for chat_id in await review_targets(session):
                 reply = None
                 if payment.review_chat_id == chat_id and payment.review_message_id:
                     reply = ReplyParameters(message_id=payment.review_message_id, allow_sending_without_reply=True)

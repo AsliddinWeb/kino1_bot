@@ -28,7 +28,9 @@ cd kino1_bot
 3. **Storage kanal(lar):** yangi **yopiq** kanal oching → botni **admin** qiling (xabar yuborish huquqi bilan).
    Kanallar istalgancha bo'lishi mumkin: ularni keyin admin paneldan qo'shasiz (**🎬 Kinolar → 🗄 Storage kanallar**).
    Bot kanalga admin bo'lishi bilan sizga «storage sifatida qo'shaymi?» deb o'zi yozadi.
-4. **Cheklar guruhi:** yangi guruh oching → botni qo'shing → chek tasdiqlaydigan adminlarni qo'shing.
+4. **Cheklar guruhi:** yangi (yopiq bo'lishi mumkin) guruh oching → botni qo'shing → chek tasdiqlaydigan adminlarni qo'shing.
+   Bot sizga «Cheklar shu guruhga tushsinmi?» deb yozadi — **✅ Cheklar guruhi qilish** ni bosing. ID kerak emas.
+   Guruh ochilmasa, cheklar superuserning shaxsiy chatiga tushadi.
 5. **ID lar:** kanal/guruhdan istalgan xabarni @userinfobot ga forward qiling yoki @getidsbot dan foydalaning.
    Kanal/guruh ID si `-100` bilan boshlanadi.
 
@@ -40,7 +42,8 @@ chmod 600 .env
 nano .env
 ```
 
-Majburiy maydonlar: `BOT_TOKEN`, `SUPERUSER_IDS`, `WEBHOOK_SECRET`, `POSTGRES_PASSWORD`, `PAYMENT_ADMIN_CHAT_ID`.
+Majburiy maydonlar: `BOT_TOKEN`, `SUPERUSER_IDS`, `WEBHOOK_SECRET`, `POSTGRES_PASSWORD`.
+`PAYMENT_ADMIN_CHAT_ID` ixtiyoriy (cheklar guruhini botni guruhga qo'shib tanlaysiz).
 `STORAGE_CHANNEL_IDS` ixtiyoriy (boshlang'ich ro'yxat, keyin kanallar admin paneldan boshqariladi). Maxfiy qiymatlarni shunday yarating:
 
 ```bash
@@ -203,7 +206,7 @@ Har kuni kino ko'rishlar va reklama ko'rsatish/bosish yozuvlarining eskilari o'c
 | Video qo'shganda "Storage kanal qo'shilmagan" | «🎬 Kinolar → 🗄 Storage kanallar» da kanal qo'shing |
 | Majburiy kanal "tekshirib bo'lmadi" xabari | Bot o'sha kanalda admin emas; superuserga xabar keladi, kanal vaqtincha talab qilinmaydi |
 | Reklama bosishlari 0 | `WEBHOOK_BASE_URL` berilmagan yoki nginx `/r/` yo'lini o'tkazmayapti |
-| Cheklar guruhga tushmayapti | Bot guruhda a'zo emas yoki `PAYMENT_ADMIN_CHAT_ID` noto'g'ri; superuserga ogohlantirish boradi |
+| Cheklar guruhga tushmayapti | Botni guruhdan chiqarib qayta qo'shing — taklif keladi; yoki «🛠 Bot sozlamalari → 🧾 Cheklar guruhi». Guruhda a'zolar yoza olmasa, botni admin qiling |
 
 Kutilmagan xatolar superuserga Telegramda avtomatik yuboriladi (bir xil xato 10 daqiqada bir marta).
 
@@ -232,6 +235,7 @@ for t in smoke smoke_movies smoke_channels smoke_vip smoke_reminders smoke_promo
     -e WEBHOOK_BASE_URL=https://kino1.neonsoft.uz -e WEBHOOK_SECRET=testsecret \
     -v "$PWD/tests:/app/tests" bot python -m tests.$t | tail -1
 done
+docker compose run --rm --no-deps -e THROTTLE_LIMIT=1000 -v "$PWD/tests:/app/tests" bot python -m tests.smoke_paygroup | tail -1
 for t in smoke_spam smoke_robust; do
   docker compose run --rm --no-deps -e THROTTLE_LIMIT=3 -v "$PWD/tests:/app/tests" bot python -m tests.$t | tail -1
 done

@@ -77,8 +77,6 @@ def check_settings(cfg: "Settings") -> tuple[list[str], list[str]]:
             errors.append("WEBHOOK_BASE_URL https:// bilan boshlanishi kerak (masalan https://kino1.neonsoft.uz)")
         if not re.fullmatch(r"[A-Za-z0-9_-]{16,256}", cfg.webhook_secret):
             errors.append("WEBHOOK_SECRET kamida 16 belgi bo'lishi kerak (faqat lotin harf, raqam, _ va -)")
-    if not cfg.payment_admin_chat_id:
-        warnings.append("PAYMENT_ADMIN_CHAT_ID bo'sh: cheklar superuserlarning shaxsiy chatiga tushadi")
     if "change-me" in cfg.database_url or "localtestpass" in cfg.database_url:
         warnings.append("Baza paroli standart/sinov qiymatida — POSTGRES_PASSWORD ni almashtiring")
     return errors, warnings

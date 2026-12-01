@@ -1,6 +1,6 @@
 """Admin (faqat superuser): audit log, texnik rejim, CSV eksport — matnlar faqat o'zbekcha."""
 from aiogram import F, Router
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import (
     BufferedInputFile, CallbackQuery, InlineKeyboardButton as Btn, InlineKeyboardMarkup as Markup, Message,
@@ -12,6 +12,7 @@ from app.db.models import AuditLog, User
 from app.filters import IsSuperuser, text_is
 from app.services import exporter
 from app.services.audit import log_action
+from app.services.review import PAYMENT_CHAT_KEY
 from app.services.settings_store import get_setting, set_setting
 from app.utils.timefmt import fmt_dt
 from app.utils.text import esc
@@ -110,3 +111,34 @@ async def export(call: CallbackQuery, session: AsyncSession) -> None:
     filename, data = await exporter.build(session, kind)
     await log_action(session, call.from_user.id, "export", "export", kind, {"bytes": len(data)})
     await call.message.answer_document(BufferedInputFile(data, filename=filename), caption=f"📤 {exporter.EXPORTS[kind]}")
+
+
+# ---------------------------------------------------------------- cheklar guruhi (bot guruhga qo'shilganda taklif)
+
+PAYMENT_GROUP_HELLO = (
+    "✅ Bu guruh <b>cheklar guruhi</b> qilib belgilandi.\n"
+    "To'lov cheklari shu yerga tushadi. ✅ Tasdiqlash / ❌ Rad etish tugmalarini bot adminlari bosa oladi."
+)
+
+
+@router.callback_query(F.data.regexp(r"^pgset:-?\d+$"))
+async def set_payment_group(call: CallbackQuery, session: AsyncSession) -> None:
+    chat_id = int(call.data.split(":")[1])
+    try:  # bot guruhga yoza oladimi — avval tekshiramiz
+        await call.bot.send_message(chat_id, PAYMENT_GROUP_HELLO)
+    except TelegramAPIError as e:
+        await call.answer()
+        return await call.message.edit_text(
+            f"❌ Guruhga xabar yuborib bo'lmadi: {esc(e.message)}\n"
+            "Botga guruhda xabar yozish huquqini bering (yoki admin qiling) va qayta urinib ko'ring."
+        )
+    await set_setting(session, PAYMENT_CHAT_KEY, str(chat_id))
+    await log_action(session, call.from_user.id, "payment_group.set", "setting", PAYMENT_CHAT_KEY, {"chat_id": chat_id})
+    await call.message.edit_text("✅ Cheklar guruhi o'rnatildi. Yangi cheklar o'sha guruhga tushadi.")
+    await call.answer("✅ Tayyor")
+
+
+@router.callback_query(F.data == "pgno")
+async def dismiss_payment_group(call: CallbackQuery) -> None:
+    await call.message.edit_reply_markup(reply_markup=None)
+    await call.answer("Mayli")

@@ -10,7 +10,7 @@ from app.filters import text_is
 from app.locales import t
 from app.services import payments as pay
 from app.services import promos
-from app.services.review import default_targets, send_for_review
+from app.services.review import review_targets, send_for_review
 from app.services.settings_store import get_contact
 from app.services.vip import active_cards, active_plans, money, plan_name
 from app.utils.timefmt import fmt_dt
@@ -163,7 +163,8 @@ async def receive_receipt(
 
     plan = await session.get(Plan, payment.plan_id)
     await pay.submit_receipt(session, payment, file_id, kind)
-    delivered = await send_for_review(message.bot, payment, user, plan)
+    targets = await review_targets(session)
+    delivered = await send_for_review(message.bot, payment, user, plan, targets)
     await message.answer(t(lang, "receipt_received"))
     if not delivered:
         for admin_id in settings.superusers:
@@ -171,7 +172,7 @@ async def receive_receipt(
                 await message.bot.send_message(
                     admin_id,
                     f"⚠️ To'lov #{payment.id} chekini adminlarga yuborib bo'lmadi "
-                    f"(targets: {default_targets()}). Bot cheklar guruhida bormi? "
+                    f"(qayerga: {targets}). Bot cheklar guruhida bormi? "
                     "«🧾 To'lovlar → Kutilayotgan» orqali ko'ring.",
                 )
             except TelegramAPIError:
