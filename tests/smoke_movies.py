@@ -123,6 +123,10 @@ async def main():
     await feed(cb_update(admin, f"am:{movie.id}:vip"), "admin: VIP yoqdi")
     await feed(msg_update(user, "1000"), "user VIP-kinoni so'raydi")
     assert "CopyMessage" not in names() and any("faqat VIP" in x for x in texts()), SENT
+    # Faqat bitta xabar (qulf + VIP tugmasi); kino nomi, janr, til kabi ma'lumot ko'rsatilmaydi
+    assert [n for n in names() if n in ("SendMessage", "SendPhoto")] == ["SendMessage"], f"qulfda bitta xabar bo'lishi kerak: {names()}"
+    assert not any(w in " ".join(texts()) for w in ("Test Kino", "Janr", "Yil:", "Til:")), "VIP kino ma'lumoti sizib chiqdi"
+    print("✅ VIP kino: bepul foydalanuvchiga faqat qulf xabari, kino nomi/ma'lumoti ko'rinmaydi")
     assert any("vip:plans" in str(d.get("reply_markup")) for _, d in SENT)
 
     # ---- VIP foydalanuvchi: protect_content=False

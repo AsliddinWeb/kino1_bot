@@ -138,8 +138,8 @@ async def open_code(
         return
 
     if movie.vip_only and not user.is_vip:
+        # Faqat qulf xabari: kino nomi va ma'lumoti VIP bo'lmaganlarga ko'rsatilmaydi
         await stats.note_vip_lock(user.id)
-        await send_card(bot, chat_id, movie, lang)
         await bot.send_message(chat_id, t(lang, "vip_locked"), reply_markup=vip_buy_kb(lang))
         return
 
