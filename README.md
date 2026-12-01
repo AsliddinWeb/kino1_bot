@@ -25,7 +25,9 @@ cd kino1_bot
 
 1. **Bot yarating:** @BotFather → `/newbot` → token oling.
 2. **O'z ID ingiz:** @userinfobot ga `/start` yozing → raqamni oling (superuser ID).
-3. **Storage kanal:** yangi **yopiq** kanal oching → botni **admin** qiling (xabar yuborish huquqi bilan).
+3. **Storage kanal(lar):** yangi **yopiq** kanal oching → botni **admin** qiling (xabar yuborish huquqi bilan).
+   Kanallar istalgancha bo'lishi mumkin: ularni keyin admin paneldan qo'shasiz (**🎬 Kinolar → 🗄 Storage kanallar**).
+   Bot kanalga admin bo'lishi bilan sizga «storage sifatida qo'shaymi?» deb o'zi yozadi.
 4. **Cheklar guruhi:** yangi guruh oching → botni qo'shing → chek tasdiqlaydigan adminlarni qo'shing.
 5. **ID lar:** kanal/guruhdan istalgan xabarni @userinfobot ga forward qiling yoki @getidsbot dan foydalaning.
    Kanal/guruh ID si `-100` bilan boshlanadi.
@@ -38,8 +40,8 @@ chmod 600 .env
 nano .env
 ```
 
-Majburiy maydonlar: `BOT_TOKEN`, `SUPERUSER_IDS`, `WEBHOOK_SECRET`, `POSTGRES_PASSWORD`, `STORAGE_CHANNEL_IDS`,
-`PAYMENT_ADMIN_CHAT_ID`. Maxfiy qiymatlarni shunday yarating:
+Majburiy maydonlar: `BOT_TOKEN`, `SUPERUSER_IDS`, `WEBHOOK_SECRET`, `POSTGRES_PASSWORD`, `PAYMENT_ADMIN_CHAT_ID`.
+`STORAGE_CHANNEL_IDS` ixtiyoriy (boshlang'ich ro'yxat, keyin kanallar admin paneldan boshqariladi). Maxfiy qiymatlarni shunday yarating:
 
 ```bash
 openssl rand -hex 24   # WEBHOOK_SECRET uchun
@@ -118,9 +120,12 @@ Keyin Telegramda botga `/start` yozing. Superuser sifatida `/admin` ni oching.
 1. **💳 Kartalar** — to'lov kartalarini qo'shing (Humo, Uzcard, Uzum...).
 2. **💎 Tariflar** — standart 5 ta tarif yaratilgan, narxlarni o'zingizga moslang.
 3. **📢 Kanallar** — majburiy obuna kanallarini qo'shing (bot ularda admin bo'lishi kerak).
-4. **🎬 Kinolar** — kino/serial qo'shing. Katta videoni storage kanalga o'zingiz yuklab, postni botga forward qiling.
-5. **⚙️ Sozlamalar** — aloqa `@username`, salomlashuv matni, eslatma vaqtlari.
-6. **👮 Adminlar** — kerak bo'lsa yordamchi adminlar va ruxsatlar.
+4. **🗄 Storage kanallar** (🎬 Kinolar ichida) — videolar saqlanadigan kanal(lar)ni qo'shing, asosiy kanalni tanlang.
+   Asosiy kanal ishlamay qolsa, bot boshqa faol kanalga o'tadi. `🧪 Tekshirish` bot kanalda ishlay oladimi ko'rsatadi.
+5. **🎬 Kinolar** — kino/serial qo'shing. Katta videoni storage kanalga o'zingiz yuklab, postni botga forward qiling
+   (qaysi storage kanaldan bo'lsa ham, qayta ko'chirilmaydi — o'sha postga bog'lanadi).
+6. **⚙️ Sozlamalar** — aloqa `@username`, salomlashuv matni, eslatma vaqtlari.
+7. **👮 Adminlar** — kerak bo'lsa yordamchi adminlar va ruxsatlar.
 
 ---
 
@@ -175,7 +180,8 @@ Muhim: nusxalarni vaqti-vaqti bilan boshqa joyga ham ko'chirib qo'ying (Telegram
 | `getWebhookInfo`: `SSL error` | Sertifikat olinmagan/yaroqsiz: `sudo certbot certificates` |
 | Konteyner `Sozlama xatosi: ...` bilan to'xtaydi | `.env` ni tuzating (xato matni nimani yetishmasligini aytadi), `docker compose up -d` |
 | `bind: address already in use` | `APP_PORT` band: boshqa port tanlang (1.3) |
-| Kino kelmayapti, "video mavjud emas" | Bot storage kanalda admin emas yoki video kanaldan o'chib ketgan |
+| Kino kelmayapti, "video mavjud emas" | Bot storage kanalda admin emas yoki video kanaldan o'chib ketgan: «🗄 Storage kanallar» → 🧪 Tekshirish |
+| Video qo'shganda "Storage kanal qo'shilmagan" | «🎬 Kinolar → 🗄 Storage kanallar» da kanal qo'shing |
 | Majburiy kanal "tekshirib bo'lmadi" xabari | Bot o'sha kanalda admin emas; superuserga xabar keladi, kanal vaqtincha talab qilinmaydi |
 | Reklama bosishlari 0 | `WEBHOOK_BASE_URL` berilmagan yoki nginx `/r/` yo'lini o'tkazmayapti |
 | Cheklar guruhga tushmayapti | Bot guruhda a'zo emas yoki `PAYMENT_ADMIN_CHAT_ID` noto'g'ri; superuserga ogohlantirish boradi |
@@ -200,7 +206,7 @@ Testlar Docker ichida, soxta Telegram bilan ishlaydi (haqiqiy token kerak emas):
 
 ```bash
 docker compose up -d db redis
-for t in smoke smoke_movies smoke_channels smoke_vip smoke_reminders smoke_promo smoke_admin smoke_ops smoke_errors smoke_config; do
+for t in smoke smoke_movies smoke_channels smoke_vip smoke_reminders smoke_promo smoke_admin smoke_ops smoke_errors smoke_config smoke_storage; do
   docker compose run --rm --no-deps \
     -e STORAGE_CHANNEL_IDS=-1001234567890 -e PAYMENT_ADMIN_CHAT_ID=-1009990000001 -e THROTTLE_LIMIT=1000 \
     -e WEBHOOK_BASE_URL=https://kino1.neonsoft.uz -e WEBHOOK_SECRET=testsecret \

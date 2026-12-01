@@ -20,6 +20,7 @@ from app.redis_client import set_redis
 from app.scheduler.reminders import run_forever
 from app.services.broadcast import recover_interrupted
 from app.services.seed import seed_defaults
+from app.services.storage import active_channels, seed_from_env as seed_storage_from_env
 from app.web import build_web_app
 
 log = logging.getLogger("kinobot")
@@ -76,9 +77,13 @@ async def main() -> None:
     await web.TCPSite(runner, "0.0.0.0", 8080).start()
     log.info("Veb-server 8080 portda ishga tushdi (rejim: %s)", settings.bot_mode)
     await seed_defaults()
+    await seed_storage_from_env(bot)
     interrupted = await recover_interrupted()
     if interrupted:
         log.warning("Qayta ishga tushishdan oldin to'xtab qolgan %s ta broadcast bekor qilindi", interrupted)
+    async with session_factory() as session:
+        if not await active_channels(session):
+            log.warning("Storage kanal yo'q: «🎬 Kinolar → 🗄 Storage kanallar» bo'limida qo'shing (videolarni saqlash uchun)")
     reminders_task = asyncio.create_task(run_forever(bot))
 
     try:

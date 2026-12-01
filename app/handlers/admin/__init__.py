@@ -2,12 +2,13 @@ from aiogram import Router
 
 from app.handlers.admin import (
     admins, ads, bans, broadcast, cards, channels, movies, panel, payments, plans, promo, referral, settings,
-    stats, system, users,
+    stats, storage, system, users,
 )
 
 router = Router(name="admin")
 # Bo'lim routerlari panel'dagi vaqtinchalik "tez orada" javobidan OLDIN turishi shart
 router.include_router(movies.router)
+router.include_router(storage.router)
 router.include_router(channels.router)
 router.include_router(payments.router)
 router.include_router(plans.router)

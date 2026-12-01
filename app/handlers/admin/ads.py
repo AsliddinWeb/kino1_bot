@@ -19,6 +19,7 @@ from app.handlers.admin.movies import MENU_TEXTS
 from app.locales import t
 from app.services.ads import PLACEMENTS, STATUS_LABEL
 from app.services.audit import log_action
+from app.services.storage import NO_STORAGE, StorageError, copy_to_storage
 from app.states.admin import AddAd, EditAd
 from app.utils.timefmt import fmt_dt
 
@@ -382,23 +383,26 @@ async def add_placement(call: CallbackQuery, state: FSMContext) -> None:
         )
 
 
-async def store_content(message: Message) -> tuple[int, int]:
+async def store_content(message: Message, session: AsyncSession) -> tuple[int, int]:
     """Reklama postini storage kanalga nusxalaydi (admin chatidan o'chib ketmasligi uchun)."""
-    if settings.storage_channels:
-        copied = await message.bot.copy_message(settings.storage_channels[0], message.chat.id, message.message_id)
-        return settings.storage_channels[0], copied.message_id
-    return message.chat.id, message.message_id  # storage yo'q: admin chatidagi xabar
+    try:
+        channel, message_id, _ = await copy_to_storage(message.bot, session, message)
+        return channel.chat_id, message_id
+    except StorageError as e:
+        if NO_STORAGE not in str(e):
+            raise  # kanallar bor, lekin hech biriga ko'chirib bo'lmadi
+    return message.chat.id, message.message_id  # storage kanal yo'q: admin chatidagi xabar
 
 
 @router.message(AddAd.content)
-async def add_content(message: Message, state: FSMContext) -> None:
+async def add_content(message: Message, state: FSMContext, session: AsyncSession) -> None:
     if message.text and (message.text.strip() in MENU_TEXTS or message.text.startswith("/")):
         await state.clear()
         return await message.answer("🚫 Bekor qilindi. Tugmani qayta bosing.", reply_markup=section_kb())
     try:
-        chat_id, message_id = await store_content(message)
-    except TelegramAPIError as e:
-        return await message.answer(f"❌ Postni saqlab bo'lmadi: {e}\nBot storage kanalda adminmi?", reply_markup=cancel_kb())
+        chat_id, message_id = await store_content(message, session)
+    except (StorageError, TelegramAPIError) as e:
+        return await message.answer(f"❌ Postni saqlab bo'lmadi: {e}", reply_markup=cancel_kb())
     await state.update_data(content=[chat_id, message_id])
     await state.set_state(AddAd.buttons)
     await message.answer(

@@ -217,6 +217,7 @@ T = {
     "am_add_series": "📺 Serial qo'shish",
     "am_find": "🔎 Kod bo'yicha topish",
     "am_back": "🔙 Admin panel",
+    "am_storage": "🗄 Storage kanallar",
     "ac_add": "➕ Kanal qo'shish",
     "ac_list": "📋 Kanallar ro'yxati",
     "pl_add": "➕ Tarif qo'shish",

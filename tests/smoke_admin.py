@@ -15,9 +15,10 @@ from sqlalchemy import delete, select, update
 
 from app.config import settings
 from app.db.models import (
-    Ad, AdClick, AdView, Admin, AdminPermission, AuditLog, Ban, Movie, Payment, User, VideoFile, ViewLog,
+    Ad, AdClick, AdView, Admin, AdminPermission, AuditLog, Ban, Movie, Payment, StorageChannel, User, VideoFile, ViewLog,
 )
 from app.db.session import session_factory
+from app.services.storage import seed_from_env
 from app.main import build_dispatcher
 from app.services import ads as ads_service
 from app.web import build_web_app
@@ -71,12 +72,13 @@ async def main():
 
     async def cleanup():
         async with session_factory() as s:
-            for model in (AdClick, AdView, Ad, Ban, AdminPermission, Admin, ViewLog, Payment, Movie, AuditLog):
+            for model in (AdClick, AdView, Ad, Ban, AdminPermission, Admin, ViewLog, Payment, Movie, AuditLog, StorageChannel):
                 await s.execute(delete(model))
             await s.execute(delete(User).where(User.id.in_(IDS.values())))
             await s.commit()
 
     await cleanup()
+    await seed_from_env()
     async with session_factory() as s:
         for name in ("u1", "u2", "vip", "victim", "other"):
             s.add(User(id=IDS[name], full_name=name.upper(), username=f"user_{name}", lang="uz"))

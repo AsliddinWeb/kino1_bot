@@ -32,6 +32,7 @@ FAKE_MEMBERS: dict[tuple[int, int], str] = {}  # (chat_id, user_id) -> status
 FAKE_BROKEN: set[int] = set()             # get_chat_member xato beradigan kanallar
 FAKE_BOT_NOT_ADMIN: set[int] = set()      # bot admin bo'lmagan kanallar
 FAKE_FORBIDDEN: set[int] = set()          # botni bloklagan foydalanuvchilar (SendMessage/CopyMessage xato beradi)
+FAKE_COPY_FAIL: set[int] = set()          # shu chat_id ga CopyMessage xato beradi (kanalga yuborib bo'lmaydi)
 FAKE_RETRY: dict[int, int] = {}           # chat_id -> nechta marta RetryAfter (flood) xatosi berilsin
 
 
@@ -39,7 +40,7 @@ def _member(status: str, uid: int):
     user = TgUser(id=uid, is_bot=uid == 1, first_name="U")
     if status == "administrator":
         # aiogram versiyasiga qarab majburiy maydonlar farq qiladi, shuning uchun validatsiyasiz
-        return ChatMemberAdministrator.model_construct(status="administrator", user=user, can_invite_users=True)
+        return ChatMemberAdministrator.model_construct(status="administrator", user=user, can_invite_users=True, can_post_messages=True)
     if status == "member":
         return ChatMemberMember(status="member", user=user)
     return ChatMemberLeft(status="left", user=user)
@@ -67,6 +68,8 @@ class FakeSession(BaseSession):
             )
         if name == "CopyMessage":
             chat = data.get("chat_id")
+            if chat in FAKE_COPY_FAIL:
+                raise TelegramBadRequest(method=method, message="Bad Request: not enough rights to send messages to the chat")
             if chat in FAKE_FORBIDDEN:
                 raise TelegramForbiddenError(method=method, message="Forbidden: bot was blocked by the user")
             if FAKE_RETRY.get(chat):

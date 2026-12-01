@@ -37,7 +37,7 @@ else
   else
     warn "BOT_MODE=${BOT_MODE:-polling} — serverda 'webhook' bo'lishi kerak"
   fi
-  [[ -n "${STORAGE_CHANNEL_IDS:-}" ]] && ok "STORAGE_CHANNEL_IDS berilgan" || warn "STORAGE_CHANNEL_IDS bo'sh — videolarni saqlab bo'lmaydi"
+  [[ -n "${STORAGE_CHANNEL_IDS:-}" ]] && ok "STORAGE_CHANNEL_IDS berilgan (boshlang'ich ro'yxat)" || warn "STORAGE_CHANNEL_IDS bo'sh — kanalni ishga tushgach admin paneldan qo'shing (🎬 Kinolar → 🗄 Storage kanallar)"
   [[ -n "${PAYMENT_ADMIN_CHAT_ID:-}" ]] && ok "PAYMENT_ADMIN_CHAT_ID berilgan" || warn "PAYMENT_ADMIN_CHAT_ID bo'sh — cheklar superuser DM iga tushadi"
   [[ "$(stat -c %a .env 2>/dev/null || stat -f %Lp .env)" =~ ^(600|400)$ ]] && ok ".env ruxsati yopiq" || warn ".env hamma o'qiy oladi. Yoping: chmod 600 .env"
 fi

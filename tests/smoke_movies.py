@@ -11,8 +11,9 @@ from redis.asyncio import Redis
 from sqlalchemy import delete, select
 
 from app.config import settings
-from app.db.models import Episode, Movie, RequiredChannel, Season, User, VideoFile
+from app.db.models import Episode, Movie, RequiredChannel, Season, StorageChannel, User, VideoFile
 from app.db.session import session_factory
+from app.services.storage import seed_from_env
 from app.main import build_dispatcher
 from tests.smoke import SENT, FakeSession, cb_update, msg_update, video_update
 
@@ -46,8 +47,11 @@ async def main():
     async with session_factory() as s:
         await s.execute(delete(Movie))
         await s.execute(delete(RequiredChannel))  # oldingi testlardan qolgan majburiy kanallar bo'lmasin
+        await s.execute(delete(StorageChannel))
         await s.execute(delete(User).where(User.id.in_([user, newbie])))
         await s.commit()
+
+    await seed_from_env()  # .env dagi STORAGE_CHANNEL_IDS → storage_channels jadvali
 
     # ---- foydalanuvchi ro'yxatdan o'tadi (uz)
     await feed(msg_update(user, "/start"), "user /start")

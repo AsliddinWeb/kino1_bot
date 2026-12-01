@@ -27,6 +27,7 @@ router.callback_query.filter(HasPerm("movies"))
 
 # ---------------------------------------------------------------- umumiy
 
+FALLBACK_NOTE = "\n⚠️ Asosiy storage kanal ishlamadi — zaxira kanalga saqlandi. «🗄 Storage kanallar» ni tekshiring."
 ORDER = ["title_uz", "title_ru", "year", "genres", "duration", "desc_uz", "desc_ru", "poster"]
 STEP_STATES = {s: getattr(AddMovie, s) for s in ORDER}
 TEXT_STATES = [STEP_STATES[s] for s in ORDER if s != "poster"]
@@ -56,7 +57,7 @@ def section_kb() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text=t("uz", "am_add_movie")), KeyboardButton(text=t("uz", "am_add_series"))],
-            [KeyboardButton(text=t("uz", "am_find"))],
+            [KeyboardButton(text=t("uz", "am_find")), KeyboardButton(text=t("uz", "am_storage"))],
             [KeyboardButton(text=t("uz", "am_back"))],
         ],
         resize_keyboard=True,
@@ -137,15 +138,15 @@ async def add_movie_lang(call: CallbackQuery, state: FSMContext) -> None:
 
 
 @router.message(AddMovie.video)
-async def add_movie_video(message: Message, state: FSMContext) -> None:
+async def add_movie_video(message: Message, state: FSMContext, session: AsyncSession) -> None:
     if not is_video_message(message):
         return await message.answer("⚠️ Iltimos, video yuboring.", reply_markup=cancel_kb())
     try:
-        stored = await store_video(message.bot, message)
+        stored = await store_video(message.bot, session, message)
     except StorageError as e:
         return await message.answer(f"❌ {e}", reply_markup=cancel_kb())
     await state.update_data(video=[stored.chat_id, stored.message_id, stored.unique_id])
-    await message.answer("✅ Video saqlandi.")
+    await message.answer(f"✅ Video saqlandi ({stored.channel_title}).{FALLBACK_NOTE if stored.fallback else ''}")
     await go_step(message, state, "title_uz")
 
 
@@ -491,7 +492,7 @@ async def variant_video(message: Message, state: FSMContext, session: AsyncSessi
     if not is_video_message(message):
         return await message.answer("⚠️ Iltimos, video yuboring.", reply_markup=cancel_kb())
     try:
-        stored = await store_video(message.bot, message)
+        stored = await store_video(message.bot, session, message)
     except StorageError as e:
         return await message.answer(f"❌ {e}", reply_markup=cancel_kb())
     data = await state.get_data()
@@ -638,7 +639,7 @@ async def episodes_video(message: Message, state: FSMContext, session: AsyncSess
     if not is_video_message(message):
         return await message.answer("⚠️ Video yuboring yoki ✅ Tugatish tugmasini bosing.")
     try:
-        stored = await store_video(message.bot, message)
+        stored = await store_video(message.bot, session, message)
     except StorageError as e:
         return await message.answer(f"❌ {e}")
     episode = await svc.add_episode(session, data["season_id"])
@@ -647,7 +648,7 @@ async def episodes_video(message: Message, state: FSMContext, session: AsyncSess
         unique_id=stored.unique_id,
     )
     await log_action(session, message.from_user.id, "episode.create", "episode", episode.id)
-    await message.answer(f"✅ {episode.number}-qism saqlandi ({LANG_LABEL[data['lang']]})")
+    await message.answer(f"✅ {episode.number}-qism saqlandi ({LANG_LABEL[data['lang']]}){FALLBACK_NOTE if stored.fallback else ''}")
 
 
 @router.callback_query(F.data.regexp(r"^ae:\d+$"))
