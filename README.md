@@ -163,6 +163,25 @@ ls -lh backups/
 Skript tasdiq so'raydi, botni to'xtatadi, bazani tiklaydi va botni qayta ishga tushiradi.
 Muhim: nusxalarni vaqti-vaqti bilan boshqa joyga ham ko'chirib qo'ying (Telegramga tushganlari ham shu uchun).
 
+### Kuzatuv (watchdog)
+
+`watchdog` xizmati har daqiqada botning `/health` manzilini tekshiradi. Ketma-ket 3 marta javob bo'lmasa,
+superuserga Telegramda **"🚨 KinoBot javob bermayapti"** xabari keladi, tiklanganda **"✅ yana ishlayapti"**.
+Har 10 daqiqada Telegram webhook xatolarini ham tekshiradi (masalan sertifikat muddati o'tsa).
+Xabar Telegram API ga to'g'ridan-to'g'ri yuboriladi, shuning uchun bot o'chiq bo'lsa ham keladi.
+
+```bash
+docker compose logs --tail 20 watchdog
+```
+
+> Butun server o'chsa watchdog ham o'chadi. Buni ham bilish uchun tashqi bepul xizmat (masalan UptimeRobot)
+> ga `https://kino1.neonsoft.uz/health` ni qo'shish mumkin — ixtiyoriy.
+
+### Eski statistika yozuvlari
+
+Har kuni kino ko'rishlar va reklama ko'rsatish/bosish yozuvlarining eskilari o'chiriladi (standart 180 kun,
+**🛠 Bot sozlamalari → 🧹 Statistika yozuvlari**). Kinoning umumiy ko'rishlar soni va reklama hisoblagichi saqlanadi.
+
 ### Portni almashtirish
 
 1. `.env` da `APP_PORT` ni o'zgartiring.
@@ -206,6 +225,7 @@ Testlar Docker ichida, soxta Telegram bilan ishlaydi (haqiqiy token kerak emas):
 
 ```bash
 docker compose up -d db redis
+docker compose run --rm --no-deps bot alembic upgrade head
 for t in smoke smoke_movies smoke_channels smoke_vip smoke_reminders smoke_promo smoke_admin smoke_ops smoke_errors smoke_config smoke_storage smoke_menu; do
   docker compose run --rm --no-deps \
     -e STORAGE_CHANNEL_IDS=-1001234567890 -e PAYMENT_ADMIN_CHAT_ID=-1009990000001 -e THROTTLE_LIMIT=1000 \

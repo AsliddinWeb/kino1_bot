@@ -84,6 +84,20 @@ services:
     logging: *default-logging
     networks: [kinobot_net]
 
+  watchdog:
+    # Bot /health javob bermasa yoki webhook xato bersa superuserga Telegramda xabar beradi.
+    # Botga bog'liq emas (depends_on yo'q): bot o'chsa ham ishlayveradi.
+    build: ./deploy/backup
+    container_name: kinobot_watchdog
+    restart: unless-stopped
+    entrypoint: ["/usr/local/bin/watchdog.sh"]
+    env_file: .env
+    environment:
+      TZ: ${TIMEZONE:-Asia/Tashkent}
+      WATCHDOG_URL: http://bot:8080/health
+    logging: *default-logging
+    networks: [kinobot_net]
+
 networks:
   kinobot_net:
     name: kinobot_net

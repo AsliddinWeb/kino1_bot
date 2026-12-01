@@ -12,10 +12,11 @@ from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError
 from aiogram.types import (
     InlineKeyboardButton as Btn, InlineKeyboardMarkup as Markup, ReplyParameters,
 )
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Payment, PaymentReminder, Plan, User
+from app.config import settings
+from app.db.models import AdClick, AdView, Payment, PaymentReminder, Plan, User, ViewLog
 from app.db.session import session_factory
 from app.locales import t
 from app.redis_client import get_redis
@@ -104,7 +105,7 @@ async def process_payment_reminders(bot: Bot, now: datetime | None = None) -> in
             await session.flush()
 
             user = await session.get(User, payment.user_id)
-            if user.is_lifetime or not await _can_notify(session, user):
+            if user.is_lifetime or not user.notify_reminders or not await _can_notify(session, user):
                 continue
             plan = await session.get(Plan, payment.plan_id)
             lang = user.lang or "uz"
@@ -153,6 +154,7 @@ async def process_vip_reminders(bot: Bot, now: datetime | None = None) -> int:
                 select(User).where(
                     User.is_lifetime.is_(False),
                     User.is_blocked.is_(False),
+                    User.notify_reminders.is_(True),   # foydalanuvchi eslatmalarni o'chirmagan
                     User.vip_until.is_not(None),
                     User.vip_until > now - timedelta(days=4),
                     User.vip_until <= now + timedelta(days=3),
@@ -222,6 +224,39 @@ async def process_admin_reminders(bot: Bot, now: datetime | None = None) -> int:
 
 # ---------------------------------------------------------------- aylanish
 
+DEFAULT_LOG_RETENTION_DAYS = 180
+CLEANUP_BATCH = 20000
+
+
+async def cleanup_old_logs(bot: Bot, force: bool = False) -> dict[str, int]:
+    """Kuniga bir marta: eski batafsil yozuvlarni (kino ko'rishlar, reklama ko'rsatish/bosishlar) o'chiradi.
+
+    Kinoning umumiy ko'rishlar soni (movies.views) va reklama hisoblagichi (ads.views) saqlanadi —
+    faqat davr bo'yicha statistika uchun ishlatiladigan batafsil qatorlar o'chadi. Muddat: «🛠 Bot sozlamalari».
+    """
+    today = datetime.now(settings.tz).strftime("%Y%m%d")
+    if not force and not await get_redis().set(f"cleanup:{today}", "1", ex=2 * 86400, nx=True):
+        return {}
+    async with session_factory() as session:
+        raw = await get_setting(session, "log_retention_days", str(DEFAULT_LOG_RETENTION_DAYS))
+        days = int(raw) if raw.isdigit() else DEFAULT_LOG_RETENTION_DAYS
+        cutoff = utcnow() - timedelta(days=days)
+        removed: dict[str, int] = {}
+        for model in (ViewLog, AdView, AdClick):
+            total = 0
+            while True:  # bo'laklab: katta jadvalda uzoq qulf bo'lmasin
+                batch = select(model.id).where(model.created_at < cutoff).limit(CLEANUP_BATCH).scalar_subquery()
+                result = await session.execute(delete(model).where(model.id.in_(batch)))
+                await session.commit()
+                total += result.rowcount or 0
+                if (result.rowcount or 0) < CLEANUP_BATCH:
+                    break
+            removed[model.__tablename__] = total
+    if any(removed.values()):
+        log.info("Eski loglar tozalandi (%s kundan eski): %s", days, removed)
+    return removed
+
+
 async def finish_ads(bot: Bot) -> int:
     async with session_factory() as session:
         n = await ads.finish_expired(session)
@@ -230,7 +265,7 @@ async def finish_ads(bot: Bot) -> int:
 
 
 async def tick(bot: Bot) -> None:
-    for job in (process_payment_reminders, process_vip_reminders, process_admin_reminders, finish_ads):
+    for job in (process_payment_reminders, process_vip_reminders, process_admin_reminders, finish_ads, cleanup_old_logs):
         try:
             await job(bot)
         except Exception:  # noqa: BLE001 — bitta ish xatosi boshqalarni to'xtatmasin

@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 from aiogram import Bot
 from redis.asyncio import Redis
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 
 from app.config import settings
 from app.db.models import Card, Payment, PaymentReminder, Plan, User
@@ -178,6 +178,66 @@ async def main():
     await set_payment(p5, submitted_at=now() - timedelta(minutes=130))
     await run(rem.process_admin_reminders, "130 daqiqa → 2-eslatma", 1)
     await run(rem.process_admin_reminders, "2-eslatma takrorlanmaydi", 0)
+
+    # ================= 3b) eslatmalarni o'chirgan foydalanuvchi
+    print("--- eslatmalarni o'chirgan foydalanuvchi")
+    async with session_factory() as s:
+        s.add(User(id=U["other"] + 100, full_name="quiet", lang="uz", notify_reminders=False,
+                   vip_until=now() + timedelta(hours=20)))
+        await s.commit()
+    await new_payment(U["other"] + 100, age_min=30)
+    await run(rem.process_payment_reminders, "eslatmani o'chirgan: to'lov eslatmasi yo'q", 0)
+    await run(rem.process_vip_reminders, "eslatmani o'chirgan: VIP eslatmasi yo'q", 0)
+    async with session_factory() as s:
+        await s.execute(delete(Payment).where(Payment.user_id == U["other"] + 100))
+        await s.execute(delete(User).where(User.id == U["other"] + 100))
+        await s.commit()
+
+    # ================= 3c) eski loglarni tozalash
+    print("--- eski loglarni tozalash")
+    from app.db.models import Ad, AdClick, AdView, Movie, Setting, ViewLog
+    async with session_factory() as s:   # oldingi (yiqilgan) yurishlardan qolganlarini tozalaymiz
+        old_ids = (await s.scalars(select(Movie.id).where(Movie.code == 99001))).all()
+        await s.execute(delete(ViewLog).where(ViewLog.movie_id.in_(old_ids)))
+        await s.execute(delete(Movie).where(Movie.code == 99001))
+        await s.execute(delete(Ad).where(Ad.title == "log-ad"))
+        await s.execute(delete(Setting).where(Setting.key == "log_retention_days"))
+        await s.commit()
+    await rem.cleanup_old_logs(bot, force=True)   # boshqa eski yozuvlar hisobga kirmasin
+    async with session_factory() as s:
+        mv = Movie(code=99001, type="movie", title_uz="log", views=7)
+        ad = Ad(title="log-ad", content_chat_id=1, content_message_id=1, status="paused", views=5)
+        s.add_all([mv, ad])
+        await s.flush()
+        old_t = now() - timedelta(days=200)
+        for created in (old_t, old_t, now()):
+            s.add(ViewLog(user_id=U["a"], movie_id=mv.id, created_at=created))
+            s.add(AdView(ad_id=ad.id, user_id=U["a"], created_at=created))
+            s.add(AdClick(ad_id=ad.id, user_id=U["a"], created_at=created))
+        await s.commit()
+        mv_id, ad_id = mv.id, ad.id
+    removed = await rem.cleanup_old_logs(bot, force=True)
+    assert removed == {"view_logs": 2, "ad_views": 2, "ad_clicks": 2}, removed
+    async with session_factory() as s:
+        left = await s.scalar(select(func.count(ViewLog.id)).where(ViewLog.movie_id == mv_id))
+        assert left == 1, left
+        assert (await s.get(Movie, mv_id)).views == 7 and (await s.get(Ad, ad_id)).views == 5, "umumiy hisoblagichlar o'zgarmasligi kerak"
+    print(f"✅ 180 kundan eski yozuvlar o'chirildi {removed}; yangilari va umumiy hisoblagichlar saqlandi")
+    # muddat sozlamasi: 10 kun → bugungi qolgan yozuv ham qoladi (10 kundan yangi)
+    async with session_factory() as s:
+        s.add(Setting(key="log_retention_days", value="300"))
+        s.add(ViewLog(user_id=U["a"], movie_id=mv_id, created_at=now() - timedelta(days=250)))
+        await s.commit()
+    assert (await rem.cleanup_old_logs(bot, force=True))["view_logs"] == 0, "300 kunlik muddatda 250 kunlik yozuv qolishi kerak"
+    print("✅ muddat sozlamadan o'qiladi (300 kun: 250 kunlik yozuv saqlandi)")
+    assert await rem.cleanup_old_logs(bot) != {} and await rem.cleanup_old_logs(bot) == {}, "kuniga bir marta ishlashi kerak"
+    print("✅ tozalash kuniga faqat bir marta ishlaydi")
+    async with session_factory() as s:
+        await s.execute(delete(Setting).where(Setting.key == "log_retention_days"))
+        await s.execute(delete(ViewLog).where(ViewLog.movie_id == mv_id))   # view_logs kinoga cascade bilan bog'lanmagan
+        await s.execute(delete(Movie).where(Movie.id == mv_id))
+        await s.execute(delete(Ad).where(Ad.id == ad_id))
+        await s.commit()
 
     # ================= 4) tick + pcont
     await rem.tick(bot)

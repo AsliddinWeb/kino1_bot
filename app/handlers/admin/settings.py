@@ -13,7 +13,7 @@ from app.config import settings
 from app.filters import HasPerm, text_is
 from app.handlers.admin.movies import MENU_TEXTS
 from app.locales import t
-from app.scheduler.reminders import DEFAULT_PAY_EXPIRE_HOURS, DEFAULT_PAY_SCHEDULE
+from app.scheduler.reminders import DEFAULT_LOG_RETENTION_DAYS, DEFAULT_PAY_EXPIRE_HOURS, DEFAULT_PAY_SCHEDULE
 from app.services.audit import log_action
 from app.services.settings_store import get_setting, reset_setting, set_setting
 from app.states.admin import SettingEdit
@@ -37,6 +37,11 @@ def v_minutes(raw: str) -> tuple[str | None, str | None]:
 def v_hours(raw: str) -> tuple[str | None, str | None]:
     raw = raw.strip()
     return (raw, None) if raw.isdigit() and 1 <= int(raw) <= 720 else (None, "1 dan 720 gacha soat kiriting.")
+
+
+def v_retention(raw: str) -> tuple[str | None, str | None]:
+    raw = raw.strip()
+    return (raw, None) if raw.isdigit() and 30 <= int(raw) <= 3650 else (None, "30 dan 3650 gacha kun kiriting.")
 
 
 def v_contact(raw: str) -> tuple[str | None, str | None]:
@@ -65,6 +70,12 @@ SETTINGS = {
     "pay_expire_hours": (
         "⌛ To'lov muddati (soat)", str(DEFAULT_PAY_EXPIRE_HOURS), v_hours,
         "Chek yuborilmagan to'lov necha soatdan keyin bekor bo'ladi (promo limiti qaytariladi).",
+    ),
+    "log_retention_days": (
+        "🧹 Statistika yozuvlari (kun)", str(DEFAULT_LOG_RETENTION_DAYS), v_retention,
+        "Kino ko'rishlar va reklama ko'rsatish/bosish yozuvlari shuncha kundan keyin o'chiriladi (har kuni).\n"
+        "Kinoning umumiy ko'rishlar soni va reklama hisoblagichi saqlanadi; faqat davr bo'yicha statistika "
+        "uchun ishlatiladigan batafsil yozuvlar o'chadi.",
     ),
     "support_contact": (
         "📞 Aloqa (@username)", settings.support_contact, v_contact,
