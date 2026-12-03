@@ -7,23 +7,20 @@ from sqlalchemy.orm import selectinload
 from app.db.models import Episode, Movie, Season, VideoFile, ViewLog
 
 CODE_RANGES = ((100, 999), (1000, 9999), (10000, 99999), (100000, 999999))   # 3, 4, 5, 6 xonali
-FILL_LIMIT = 0.8   # diapazon shuncha to'lsa, keyingi xonali diapazonga o'tiladi
 
 
 async def new_code(session: AsyncSession) -> int:
     """Tasodifiy, takrorlanmaydigan kino kodi (100, 101, ... ketma-ketligida emas).
 
-    Avval 3 xonali (100–999). Ular 80% band bo'lsa (720 ta kino) — 4 xonali, keyin 5 va 6 xonali.
+    Avval 3 xonali (100–999). Ular to'liq tugagach 4 xonali, keyin 5 va 6 xonali.
     Unikallik bazadagi UNIQUE cheklov bilan ham kafolatlanadi.
     """
-    for i, (lo, hi) in enumerate(CODE_RANGES):
+    for lo, hi in CODE_RANGES:
         taken = set((await session.scalars(select(Movie.code).where(Movie.code.between(lo, hi)))).all())
-        if i < len(CODE_RANGES) - 1 and len(taken) >= (hi - lo + 1) * FILL_LIMIT:
-            continue
-        while True:
-            code = random.randint(lo, hi)
-            if code not in taken:
-                return code
+        free = [c for c in range(lo, hi + 1) if c not in taken]
+        if free:
+            return random.choice(free)
+    raise RuntimeError("Bo'sh kino kodi qolmadi")
 
 
 def _movie_query():

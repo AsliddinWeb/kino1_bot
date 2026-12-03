@@ -199,7 +199,7 @@ async def main():
         left = await s.scalar(select(VideoFile).where(VideoFile.movie_id == movie.id))
         assert left is None, "video yozuvlari cascade bilan o'chmadi"
 
-    # ---- KOD GENERATORI: tasodifiy, 3 xonali, takrorlanmaydi; 80% to'lsa 4 xonali, keyin 5 xonali
+    # ---- KOD GENERATORI: tasodifiy, 3 xonali, takrorlanmaydi; tugasa 4 xonali, keyin 5 xonali
     from sqlalchemy import insert
 
     from app.services import movies as msvc
@@ -222,15 +222,17 @@ async def main():
     assert codes != sorted(codes) and any(abs(b - a) != 1 for a, b in zip(codes, codes[1:])), "kodlar ketma-ket (100, 101...) bo'lmasligi kerak"
     print(f"✅ 300 ta kod: hammasi 3 xonali, ketma-ket emas (masalan {codes[:5]})")
 
-    await fill(100, 819)   # 719 / 900: chegaradan bitta kam
-    assert all(819 <= c <= 999 for c in await gen(200)), "band kod berildi"
-    print("✅ 719 ta kino bo'lganda ham faqat bo'sh 3 xonali kodlar beriladi")
-    await fill(819, 820)   # 720 / 900 = 80%
+    await fill(100, 999)   # 899 / 900: bitta bo'sh kod (999) qoldi
+    assert set(await gen(20)) == {999}, "oxirgi bo'sh 3 xonali kod berilishi kerak"
+    print("✅ oxirgi bo'sh 3 xonali kodgacha ishlatiladi")
+    await fill(999, 1000)
     assert all(1000 <= c <= 9999 for c in await gen(100)), "4 xonaliga o'tishi kerak"
-    print("✅ 720-kinodan keyin 4 xonali kodga o'tildi")
-    await fill(1000, 8200)   # 7200 / 9000 = 80%
-    assert all(10000 <= c <= 99999 for c in await gen(50)), "5 xonaliga o'tishi kerak"
-    print("✅ 4 xonali kodlar 80% to'lgach 5 xonali kodga o'tildi")
+    print("✅ 3 xonali kodlar tugagach 4 xonali kodga o'tildi")
+    await fill(1000, 9999)
+    assert set(await gen(5)) == {9999}, "oxirgi bo'sh 4 xonali kod berilishi kerak"
+    await fill(9999, 10000)
+    assert all(10000 <= c <= 99999 for c in await gen(20)), "5 xonaliga o'tishi kerak"
+    print("✅ 4 xonali kodlar tugagach 5 xonali kodga o'tildi")
 
     # bazadagi UNIQUE cheklov
     from sqlalchemy.exc import IntegrityError
