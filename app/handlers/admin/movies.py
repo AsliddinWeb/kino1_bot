@@ -21,6 +21,7 @@ from app.services.audit import log_action
 from app.services.delivery import build_card, title_for
 from app.services.storage import StorageError, is_video_message, store_video
 from app.states.movies import AddEpisodes, AddMovie, AddVariant, EditMovie, FindMovie
+from app.utils.quality import QUALITIES, detect_quality
 from app.utils.text import esc, tg_len
 
 router = Router(name="admin_movies")
@@ -83,6 +84,14 @@ def lang_pick_kb(prefix: str) -> Markup:
     )
 
 
+def quality_name(quality: int) -> str:
+    return f"{quality}p" if quality else "sifati belgilanmagan"
+
+
+def quality_row(prefix: str, current: int) -> list[Btn]:
+    return [Btn(text=f"{'✅ ' if q == current else ''}{q}p", callback_data=f"{prefix}:{q}") for q in QUALITIES]
+
+
 async def bot_link(bot, code: int) -> str:
     me = await bot.me()
     return f"https://t.me/{me.username}?start=m{code}"
@@ -139,17 +148,68 @@ async def add_movie_lang(call: CallbackQuery, state: FSMContext) -> None:
     await call.answer()
 
 
+def _draft_videos(data: dict) -> list[list]:
+    """Qoralamadagi videolar: [kanal ID, post ID, unique_id, sifat]."""
+    if data.get("video"):   # yangilanishdan oldin boshlangan qoralama (bitta video, sifatsiz)
+        return [[*data["video"], 0]]
+    return data.get("videos") or []
+
+
+# Nom so'ralayotganda yana video yuborilsa — shu kinoning boshqa sifati
 @router.message(AddMovie.video)
+@router.message(AddMovie.title_uz, F.video | F.document)
 async def add_movie_video(message: Message, state: FSMContext, session: AsyncSession) -> None:
+    data = await state.get_data()
+    if data.get("kind") != "movie":
+        return await message.answer("✏️ Serial nomini matn bilan yuboring.", reply_markup=cancel_kb())
     if not is_video_message(message):
         return await message.answer("⚠️ Iltimos, video yuboring.", reply_markup=cancel_kb())
     try:
         stored = await store_video(message.bot, session, message)
     except StorageError as e:
         return await message.answer(f"❌ {e}", reply_markup=cancel_kb())
-    await state.update_data(video=[stored.chat_id, stored.message_id, stored.unique_id])
-    await message.answer(f"✅ Video saqlandi ({esc(stored.channel_title)}).{FALLBACK_NOTE if stored.fallback else ''}")
-    await go_step(message, state, "title_uz")
+    videos = _draft_videos(data)
+    quality = detect_quality(message)
+    item = [stored.chat_id, stored.message_id, stored.unique_id, quality]
+    same = next((i for i, v in enumerate(videos) if quality and v[3] == quality), None)
+    if same is None:
+        videos.append(item)
+    else:
+        videos[same] = item
+    await state.update_data(videos=videos, video=None)
+    await message.answer(
+        f"✅ Video saqlandi: <b>{quality_name(quality)}</b>{' (oldingisi almashtirildi)' if same is not None else ''} "
+        f"({esc(stored.channel_title)}).{FALLBACK_NOTE if stored.fallback else ''}\n\n"
+        + ("Sifat noto'g'ri bo'lsa, pastdan to'g'rilang." if quality else "👇 Sifatini belgilang (ixtiyoriy)."),
+        reply_markup=Markup(inline_keyboard=[quality_row(f"avq:{stored.message_id}", quality)]),
+    )
+    await state.set_state(AddMovie.title_uz)
+    await message.answer(
+        f"{PROMPTS['title_uz']}\n\n🎞 <i>Ixtiyoriy: kinoning boshqa sifati ham bo'lsa (480p, 720p...), avval o'sha videoni yuboring.</i>",
+        reply_markup=cancel_kb(),
+    )
+
+
+@router.callback_query(StateFilter(AddMovie), F.data.startswith("avq:"))
+async def draft_quality(call: CallbackQuery, state: FSMContext, session: AsyncSession) -> None:
+    _, message_id, quality = _parse(call.data)
+    videos = _draft_videos(await state.get_data())
+    item = next((v for v in videos if v[1] == int(message_id)), None)
+    if item is None:
+        return await call.answer("Bu video almashtirilgan", show_alert=True)
+    if item[3] == int(quality):
+        return await call.answer()
+    if any(v is not item and v[3] == int(quality) for v in videos):
+        return await call.answer(f"{quality}p video allaqachon bor", show_alert=True)
+    item[3] = int(quality)
+    await state.update_data(videos=videos, video=None)
+    await call.message.edit_text(
+        f"✅ Video saqlandi: <b>{quality}p</b>",
+        reply_markup=Markup(inline_keyboard=[quality_row(f"avq:{message_id}", int(quality))]),
+    )
+    await call.answer(f"✅ {quality}p")
+    if await state.get_state() == AddMovie.confirm.state:
+        await show_confirm(call.message, state, session)
 
 
 async def go_step(target: Message, state: FSMContext, step: str) -> None:
@@ -217,7 +277,9 @@ def _draft_movie(data: dict, code: int, preview: bool = True) -> Movie:
         vip_only=bool(data.get("vip_only")), views=0,
     )
     if preview and data["kind"] == "movie" and data.get("video_lang"):
-        movie.files = [VideoFile(lang=data["video_lang"], storage_chat_id=0, message_id=0)]  # faqat ko'rinish uchun
+        movie.files = [   # faqat ko'rinish uchun
+            VideoFile(lang=data["video_lang"], quality=v[3], storage_chat_id=0, message_id=0) for v in _draft_videos(data)
+        ]
     return movie
 
 
@@ -258,6 +320,12 @@ async def toggle_vip_draft(call: CallbackQuery, state: FSMContext) -> None:
 @router.callback_query(AddMovie.confirm, F.data == "av:save")
 async def save_movie(call: CallbackQuery, state: FSMContext, session: AsyncSession) -> None:
     data = await state.get_data()
+    videos = _draft_videos(data)
+    if len({v[3] for v in videos}) < len(videos):
+        return await call.answer(
+            "Bir nechta videoning sifati belgilanmagan. Yuqoridagi «Video saqlandi» xabarlarida sifatini tanlang.",
+            show_alert=True,
+        )
     code = data.get("code")
     if not code or await session.scalar(select(Movie.id).where(Movie.code == code)):
         code = await svc.new_code(session)   # ko'rsatilgan kod shu orada band bo'lib qolgan bo'lsa
@@ -275,11 +343,11 @@ async def save_movie(call: CallbackQuery, state: FSMContext, session: AsyncSessi
     if movie is None:
         return await call.answer("Kod yaratib bo'lmadi, qayta urinib ko'ring", show_alert=True)
     if data["kind"] == "movie":
-        chat_id, message_id, unique_id = data["video"]
-        await svc.add_video(
-            session, movie_id=movie.id, lang=data["video_lang"], chat_id=chat_id, message_id=message_id,
-            unique_id=unique_id,
-        )
+        for chat_id, message_id, unique_id, quality in videos:
+            await svc.add_video(
+                session, movie_id=movie.id, lang=data["video_lang"], quality=quality, chat_id=chat_id,
+                message_id=message_id, unique_id=unique_id,
+            )
     await log_action(session, call.from_user.id, "movie.create", "movie", movie.id, {"code": code, "type": movie.type})
     await state.clear()
     await call.message.edit_reply_markup(reply_markup=None)
@@ -311,7 +379,7 @@ def card_kb(movie: Movie) -> Markup:
         ]
     ]
     if movie.type == "movie":
-        rows.append([Btn(text="🌐 Til varianti qo'shish", callback_data=f"am:{i}:var")])
+        rows.append([Btn(text="🎞 Videolar (til, sifat)", callback_data=f"vfs:movie:{i}")])
     else:
         rows.append(
             [
@@ -328,12 +396,20 @@ def card_kb(movie: Movie) -> Markup:
     return Markup(inline_keyboard=rows)
 
 
+def files_summary(files: list[VideoFile]) -> str:
+    """Masalan: «uz (480p, 720p), ru»."""
+    out = []
+    for lang in sorted({f.lang for f in files}):
+        qs = [f"{q}p" for q in sorted(f.quality for f in files if f.lang == lang) if q]
+        out.append(f"{lang} ({', '.join(qs)})" if qs else lang)
+    return ", ".join(out) or "—"
+
+
 async def show_card(target: Message, session: AsyncSession, movie_id: int, edit: bool = False) -> None:
     movie = await svc.get_movie(session, movie_id)
     if not movie:
         return await target.answer("😕 Topilmadi.")
     seasons, episodes = await _counts(session, movie.id)
-    langs = ", ".join(sorted({f.lang for f in movie.files})) or "—"
     info = (
         f"🛠 <b>{title_for(movie, 'uz')}</b>\n"
         f"🔢 Kod: <code>{movie.code}</code> • {'📺 Serial' if movie.type == 'series' else '🎬 Kino'}\n"
@@ -341,7 +417,7 @@ async def show_card(target: Message, session: AsyncSession, movie_id: int, edit:
         f"👀 Ko'rishlar: {movie.views}\n"
     )
     if movie.type == "movie":
-        info += f"🌐 Tillar: {langs}\n"
+        info += f"🎞 Videolar: {files_summary(movie.files)}\n"
     else:
         info += f"📂 Fasllar: {seasons} • ▶️ Qismlar: {episodes}\n"
     info += f"🔗 {await bot_link(target.bot, movie.code)}"
@@ -477,54 +553,184 @@ async def edit_value(message: Message, state: FSMContext, session: AsyncSession)
     await show_card(message, session, movie.id)
 
 
-# ---------------------------------------------------------------- til varianti
+# ---------------------------------------------------------------- videolar: til va sifat
+
+async def show_files(target: Message, session: AsyncSession, kind: str, owner_id: int, edit: bool = False) -> None:
+    """Kino yoki qismning barcha videolari. kind: movie | episode."""
+    owner = await (svc.get_movie(session, owner_id) if kind == "movie" else svc.get_episode(session, owner_id))
+    if not owner:
+        return await target.answer("😕 Topilmadi.")
+    files = sorted(owner.files, key=lambda f: (f.lang, f.quality))
+    rows = [[Btn(text=f"{LANG_LABEL[f.lang]} • {quality_name(f.quality)}", callback_data=f"vf:{f.id}")] for f in files]
+    rows.append([Btn(text="➕ Video qo'shish", callback_data=f"am:{owner_id}:var" if kind == "movie" else f"aev:{owner_id}")])
+    rows.append([Btn(text="🔙 Orqaga", callback_data=f"am:{owner_id}:card" if kind == "movie" else f"ae:{owner_id}")])
+    name = title_for(owner, "uz") if kind == "movie" else f"{owner.season.number}-fasl, {owner.number}-qism"
+    text = f"🎞 <b>{name}</b> — {len(files)} ta video\n\nSifatini o'zgartirish yoki o'chirish uchun videoni bosing 👇"
+    if edit:
+        await target.edit_text(text, reply_markup=Markup(inline_keyboard=rows))
+    else:
+        await target.answer(text, reply_markup=Markup(inline_keyboard=rows))
+
+
+def _owner(f: VideoFile) -> tuple[str, int]:
+    return ("movie", f.movie_id) if f.movie_id else ("episode", f.episode_id)
+
+
+@router.callback_query(F.data.regexp(r"^vfs:(movie|episode):\d+$"))
+async def files_open(call: CallbackQuery, session: AsyncSession) -> None:
+    _, kind, owner_id = _parse(call.data)
+    await show_files(call.message, session, kind, int(owner_id), edit=True)
+    await call.answer()
+
+
+async def _show_file(call: CallbackQuery, f: VideoFile) -> None:
+    kind, owner_id = _owner(f)
+    await call.message.edit_text(
+        f"🎞 {LANG_LABEL[f.lang]} • <b>{quality_name(f.quality)}</b>\n\nSifatini belgilang 👇",
+        reply_markup=Markup(
+            inline_keyboard=[
+                quality_row(f"vfq:{f.id}", f.quality),
+                [Btn(text="🗑 O'chirish", callback_data=f"vfd:{f.id}"), Btn(text="🔙 Orqaga", callback_data=f"vfs:{kind}:{owner_id}")],
+            ]
+        ),
+    )
+
+
+@router.callback_query(F.data.regexp(r"^vf:\d+$"))
+async def file_open(call: CallbackQuery, session: AsyncSession) -> None:
+    f = await session.get(VideoFile, int(_parse(call.data)[1]))
+    if not f:
+        return await call.answer("Topilmadi", show_alert=True)
+    await _show_file(call, f)
+    await call.answer()
+
+
+@router.callback_query(F.data.regexp(r"^vfq:\d+:\d+$"))
+async def file_quality(call: CallbackQuery, session: AsyncSession) -> None:
+    _, file_id, q = _parse(call.data)
+    f, quality = await session.get(VideoFile, int(file_id)), int(q)
+    if not f:
+        return await call.answer("Topilmadi", show_alert=True)
+    if f.quality == quality:
+        return await call.answer()
+    kind, owner_id = _owner(f)
+    if await svc.find_video(session, **{f"{kind}_id": owner_id}, lang=f.lang, quality=quality):
+        return await call.answer(f"Bu tilda {quality}p video allaqachon bor", show_alert=True)
+    f.quality = quality
+    await session.flush()
+    await log_action(session, call.from_user.id, "video.quality", kind, owner_id, {"lang": f.lang, "quality": quality})
+    await _show_file(call, f)
+    await call.answer(f"✅ {quality}p")
+
+
+@router.callback_query(F.data.regexp(r"^vfd:\d+(:ok)?$"))
+async def file_delete(call: CallbackQuery, session: AsyncSession) -> None:
+    parts = _parse(call.data)
+    f = await session.get(VideoFile, int(parts[1]))
+    if not f:
+        return await call.answer("Topilmadi", show_alert=True)
+    if len(parts) == 2:
+        kb = Markup(inline_keyboard=[[Btn(text="✅ Ha, o'chirish", callback_data=f"vfd:{f.id}:ok"), Btn(text="🚫 Yo'q", callback_data=f"vf:{f.id}")]])
+        await call.message.edit_text(
+            f"⚠️ {LANG_LABEL[f.lang]} • {quality_name(f.quality)} video botdan o'chirilsinmi?\n(Storage kanaldagi post qoladi.)",
+            reply_markup=kb,
+        )
+        return await call.answer()
+    kind, owner_id = _owner(f)
+    await log_action(session, call.from_user.id, "video.delete", kind, owner_id, {"lang": f.lang, "quality": f.quality})
+    await session.execute(delete(VideoFile).where(VideoFile.id == f.id))
+    await call.answer("🗑 O'chirildi")
+    await show_files(call.message, session, kind, owner_id, edit=True)
+
 
 @router.callback_query(F.data.regexp(r"^am:\d+:var$"))
-async def variant_movie(call: CallbackQuery, state: FSMContext) -> None:
-    await state.clear()
-    await state.set_state(AddVariant.lang)
-    await state.update_data(target="movie", target_id=int(_parse(call.data)[1]))
-    await call.message.answer("🌐 Qaysi tildagi videoni qo'shamiz? (bor bo'lsa almashtiriladi)", reply_markup=lang_pick_kb("avl"))
-    await call.answer()
-
-
 @router.callback_query(F.data.startswith("aev:"))
-async def variant_episode(call: CallbackQuery, state: FSMContext) -> None:
+async def variant_start(call: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
     await state.set_state(AddVariant.lang)
-    await state.update_data(target="episode", target_id=int(_parse(call.data)[1]))
-    await call.message.answer("🌐 Qaysi tildagi videoni qo'shamiz? (bor bo'lsa almashtiriladi)", reply_markup=lang_pick_kb("avl"))
+    await state.update_data(target="episode" if call.data.startswith("aev:") else "movie", target_id=int(_parse(call.data)[1]))
+    await call.message.answer("🌐 Qo'shiladigan video qaysi tilda?", reply_markup=lang_pick_kb("avl"))
     await call.answer()
+
+
+VARIANT_DONE = [Btn(text="✅ Tugatish", callback_data="avdone")]
 
 
 @router.callback_query(AddVariant.lang, F.data.startswith("avl:"))
 async def variant_lang(call: CallbackQuery, state: FSMContext) -> None:
     await state.update_data(lang=_parse(call.data)[1])
     await state.set_state(AddVariant.video)
-    await call.message.edit_text("🎞 Videoni yuboring (yoki storage kanaldan forward qiling):", reply_markup=cancel_kb())
+    await call.message.edit_text(
+        "🎞 Videoni yuboring (yoki storage kanaldan forward qiling). Bir nechta sifatini ketma-ket yuborsangiz ham bo'ladi.\n\n"
+        "Sifatni bot o'zi aniqlaydi. Shu til va sifatda video bor bo'lsa — almashtiriladi.",
+        reply_markup=cancel_kb(),
+    )
     await call.answer()
+
+
+async def _save_variant(
+    target: Message, state: FSMContext, session: AsyncSession, admin_id: int, video: list, quality: int, note: str = ""
+) -> None:
+    data = await state.get_data()
+    chat_id, message_id, unique_id = video
+    _, replaced = await svc.add_video(
+        session, **{f"{data['target']}_id": data["target_id"]}, lang=data["lang"], quality=quality,
+        chat_id=chat_id, message_id=message_id, unique_id=unique_id,
+    )
+    await log_action(
+        session, admin_id, "video.variant", data["target"], data["target_id"], {"lang": data["lang"], "quality": quality}
+    )
+    await state.update_data(pending=None)
+    await target.answer(
+        f"✅ {LANG_LABEL[data['lang']]} • <b>{quality_name(quality)}</b> saqlandi{' (eskisi almashtirildi)' if replaced else ''}.{note}\n\n"
+        "Yana video yuboring yoki tugating 👇",
+        reply_markup=Markup(inline_keyboard=[VARIANT_DONE]),
+    )
 
 
 @router.message(AddVariant.video)
 async def variant_video(message: Message, state: FSMContext, session: AsyncSession) -> None:
+    data = await state.get_data()
+    if message.text and message.text.strip() in MENU_TEXTS:
+        await state.clear()
+        return await message.answer("🚫 Jarayon yakunlandi. Tugmani qayta bosing.", reply_markup=section_kb())
+    if data.get("pending"):
+        return await message.answer("👆 Avval oldingi videoning sifatini tanlang, keyin buni qayta yuboring.")
     if not is_video_message(message):
-        return await message.answer("⚠️ Iltimos, video yuboring.", reply_markup=cancel_kb())
+        return await message.answer("⚠️ Iltimos, video yuboring.", reply_markup=Markup(inline_keyboard=[VARIANT_DONE]))
     try:
         stored = await store_video(message.bot, session, message)
     except StorageError as e:
         return await message.answer(f"❌ {e}", reply_markup=cancel_kb())
-    data = await state.get_data()
-    kw = {"movie_id": data["target_id"]} if data["target"] == "movie" else {"episode_id": data["target_id"]}
-    await svc.add_video(
-        session, lang=data["lang"], chat_id=stored.chat_id, message_id=stored.message_id, unique_id=stored.unique_id, **kw
+    video = [stored.chat_id, stored.message_id, stored.unique_id]
+    note = FALLBACK_NOTE if stored.fallback else ""
+    quality = detect_quality(message)
+    if quality:
+        return await _save_variant(message, state, session, message.from_user.id, video, quality, note)
+    # Sifat aniqlanmadi (fayl sifatida yuborilgan): eski videoni bilmasdan almashtirib qo'ymaslik uchun so'raymiz
+    await state.update_data(pending=video)
+    await message.answer(
+        f"❓ Bu videoning sifatini aniqlab bo'lmadi. Tanlang 👇{note}",
+        reply_markup=Markup(inline_keyboard=[quality_row("avp", -1), [Btn(text="🤷 Belgilamaslik", callback_data="avp:0")]]),
     )
-    await log_action(session, message.from_user.id, "video.variant", data["target"], data["target_id"], {"lang": data["lang"]})
+
+
+@router.callback_query(AddVariant.video, F.data.startswith("avp:"))
+async def variant_quality(call: CallbackQuery, state: FSMContext, session: AsyncSession) -> None:
+    pending = (await state.get_data()).get("pending")
+    await call.message.edit_reply_markup(reply_markup=None)
+    await call.answer()
+    if pending:
+        await _save_variant(call.message, state, session, call.from_user.id, pending, int(_parse(call.data)[1]))
+
+
+@router.callback_query(AddVariant.video, F.data == "avdone")
+async def variant_done(call: CallbackQuery, state: FSMContext, session: AsyncSession) -> None:
+    data = await state.get_data()
     await state.clear()
-    await message.answer(f"✅ {LANG_LABEL[data['lang']]} varianti saqlandi.", reply_markup=section_kb())
-    if data["target"] == "movie":
-        await show_card(message, session, data["target_id"])
-    else:
-        await show_episode(message, session, data["target_id"])
+    await call.message.edit_reply_markup(reply_markup=None)
+    await call.answer()
+    await show_files(call.message, session, data["target"], data["target_id"])
 
 
 # ---------------------------------------------------------------- fasllar va qismlar
@@ -661,12 +867,13 @@ async def episodes_video(message: Message, state: FSMContext, session: AsyncSess
     except StorageError as e:
         return await message.answer(f"❌ {e}")
     episode = await svc.add_episode(session, data["season_id"])
+    quality = detect_quality(message)
     await svc.add_video(
-        session, episode_id=episode.id, lang=data["lang"], chat_id=stored.chat_id, message_id=stored.message_id,
+        session, episode_id=episode.id, lang=data["lang"], quality=quality, chat_id=stored.chat_id, message_id=stored.message_id,
         unique_id=stored.unique_id,
     )
     await log_action(session, message.from_user.id, "episode.create", "episode", episode.id)
-    await message.answer(f"✅ {episode.number}-qism saqlandi ({LANG_LABEL[data['lang']]}){FALLBACK_NOTE if stored.fallback else ''}")
+    await message.answer(f"✅ {episode.number}-qism saqlandi ({LANG_LABEL[data['lang']]}{f', {quality}p' if quality else ''}){FALLBACK_NOTE if stored.fallback else ''}")
 
 
 @router.callback_query(F.data.regexp(r"^ae:\d+$"))
@@ -679,14 +886,13 @@ async def show_episode(target: Message, session: AsyncSession, episode_id: int, 
     ep = await svc.get_episode(session, episode_id)
     if not ep:
         return await target.answer("😕 Topilmadi.")
-    langs = ", ".join(sorted(f.lang for f in ep.files)) or "—"
     text = (
         f"▶️ <b>{ep.season.number}-fasl, {ep.number}-qism</b>\n"
-        f"🌐 Tillar: {langs}\n💎 VIP: {'✅' if ep.vip_only else '❌'}"
+        f"🎞 Videolar: {files_summary(ep.files)}\n💎 VIP: {'✅' if ep.vip_only else '❌'}"
     )
     kb = Markup(
         inline_keyboard=[
-            [Btn(text="🌐 Til varianti", callback_data=f"aev:{ep.id}"), Btn(text="💎 VIP", callback_data=f"aevip:{ep.id}")],
+            [Btn(text="🎞 Videolar", callback_data=f"vfs:episode:{ep.id}"), Btn(text="💎 VIP", callback_data=f"aevip:{ep.id}")],
             [Btn(text="🗑 O'chirish", callback_data=f"aedel:{ep.id}"), Btn(text="🔙 Orqaga", callback_data=f"as:{ep.season_id}")],
         ]
     )

@@ -62,7 +62,7 @@ class Episode(Base):
 
 
 class VideoFile(Base):
-    """Kino yoki qism videosi (til varianti bo'yicha). Video storage kanalda turadi."""
+    """Kino yoki qism videosi: har til va sifat uchun alohida yozuv. Video storage kanalda turadi."""
 
     __tablename__ = "video_files"
     __table_args__ = (
@@ -73,6 +73,7 @@ class VideoFile(Base):
     movie_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("movies.id", ondelete="CASCADE"), index=True)
     episode_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("episodes.id", ondelete="CASCADE"), index=True)
     lang: Mapped[str] = mapped_column(String(2), default="uz")  # uz | ru
+    quality: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # 480, 720, ...; 0 = belgilanmagan
     storage_chat_id: Mapped[int] = mapped_column(BigInteger)
     message_id: Mapped[int] = mapped_column(Integer)
     file_unique_id: Mapped[str | None] = mapped_column(String(128), index=True)

@@ -182,7 +182,7 @@ def msg_update(uid: int, text: str, uid_name="Tester") -> Update:
     )
 
 
-def video_update(uid: int) -> Update:
+def video_update(uid: int, width: int = 1, height: int = 1) -> Update:
     global _mid
     _mid += 1
     return Update(
@@ -191,7 +191,7 @@ def video_update(uid: int) -> Update:
             message_id=_mid, date=datetime.now(timezone.utc),
             chat=Chat(id=uid, type="private"),
             from_user=TgUser(id=uid, is_bot=False, first_name="Admin", username=f"u{uid}"),
-            video=Video(file_id=f"vid{_mid}", file_unique_id=f"uq{_mid}", width=1, height=1, duration=1),
+            video=Video(file_id=f"vid{_mid}", file_unique_id=f"uq{_mid}", width=width, height=height, duration=1),
         ),
     )
 

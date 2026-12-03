@@ -24,17 +24,30 @@ async def _gate_ok(call: CallbackQuery, session: AsyncSession, user: User, lang:
     return await passes_subscription_gate(session, call.bot, user, lang, call.message.chat.id, pending_code=code)
 
 
+def _picked_quality(user: User, parts: list[str]) -> int | None:
+    """Sifat tugmasi («mv:5:uz:480») bosilganmi. Tanlov eslab qolinadi: keyingi kino va qismlar ham shu sifatda keladi."""
+    if len(parts) < 4:
+        return None
+    quality = int(parts[3])
+    if quality:   # 0 — «asl sifat», boshqa kinolarga ma'nosi yo'q
+        user.video_quality = quality
+    return quality
+
+
 @router.callback_query(F.data.startswith("mv:"))
-async def movie_lang(call: CallbackQuery, session: AsyncSession, user: User, lang: str) -> None:
-    _, movie_id, want = call.data.split(":")
-    movie = await svc.get_movie(session, int(movie_id))
+async def movie_variant(call: CallbackQuery, session: AsyncSession, user: User, lang: str) -> None:
+    parts = call.data.split(":")
+    movie = await svc.get_movie(session, int(parts[1]))
     await call.answer()
     if not movie or not movie.is_active:
         return
     if movie.vip_only and not user.is_vip:
         return await call.message.answer(t(lang, "vip_locked"))
     if await _gate_ok(call, session, user, lang, movie.code):
-        await send_movie_video(call.bot, session, user, lang, call.message.chat.id, movie, want_lang=want)
+        await send_movie_video(
+            call.bot, session, user, lang, call.message.chat.id, movie, want_lang=parts[2],
+            want_quality=_picked_quality(user, parts),
+        )
 
 
 async def _edit(call: CallbackQuery, text: str, markup) -> None:
@@ -89,7 +102,9 @@ async def episode(call: CallbackQuery, session: AsyncSession, user: User, lang: 
     if not await _gate_ok(call, session, user, lang, movie.code):
         return
     want = parts[2] if parts[0] == "epl" else None
-    await send_episode(call.bot, session, user, lang, call.message.chat.id, ep, want_lang=want)
+    await send_episode(
+        call.bot, session, user, lang, call.message.chat.id, ep, want_lang=want, want_quality=_picked_quality(user, parts)
+    )
 
 
 @router.callback_query(F.data == "noop")

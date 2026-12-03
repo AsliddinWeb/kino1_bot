@@ -47,7 +47,7 @@ def video_update(uid: int, forward_from: int | None = None, origin_msg: int = 7)
         message=Message(
             message_id=smoke._mid, date=now, chat=Chat(id=uid, type="private"),
             from_user=TgUser(id=uid, is_bot=False, first_name="Admin"),
-            video=Video(file_id=f"v{smoke._mid}", file_unique_id=f"uq{smoke._mid}", width=1, height=1, duration=1),
+            video=Video(file_id=f"v{smoke._mid}", file_unique_id=f"uq{smoke._mid}", width=1280, height=720, duration=1),
             forward_origin=origin,
         ),
     )

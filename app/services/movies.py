@@ -8,6 +8,8 @@ from app.db.models import Episode, Movie, Season, VideoFile, ViewLog
 
 CODE_RANGES = ((100, 999), (1000, 9999), (10000, 99999), (100000, 999999))   # 3, 4, 5, 6 xonali
 
+DEFAULT_QUALITY = 720   # foydalanuvchi hali sifat tanlamagan bo'lsa
+
 
 async def new_code(session: AsyncSession) -> int:
     """Tasodifiy, takrorlanmaydigan kino kodi (100, 101, ... ketma-ketligida emas).
@@ -76,39 +78,56 @@ async def add_episode(session: AsyncSession, season_id: int) -> Episode:
     return episode
 
 
+async def find_video(
+    session: AsyncSession, *, movie_id: int | None = None, episode_id: int | None = None, lang: str, quality: int
+) -> VideoFile | None:
+    q = select(VideoFile).where(VideoFile.lang == lang, VideoFile.quality == quality)
+    q = q.where(VideoFile.movie_id == movie_id) if movie_id else q.where(VideoFile.episode_id == episode_id)
+    return await session.scalar(q.limit(1))
+
+
 async def add_video(
     session: AsyncSession,
     *,
     movie_id: int | None = None,
     episode_id: int | None = None,
     lang: str,
+    quality: int = 0,
     chat_id: int,
     message_id: int,
     unique_id: str | None,
-) -> VideoFile:
-    """Til varianti qo'shadi; shu tilda video bor bo'lsa — almashtiradi."""
-    q = select(VideoFile).where(VideoFile.lang == lang)
-    q = q.where(VideoFile.movie_id == movie_id) if movie_id else q.where(VideoFile.episode_id == episode_id)
-    existing = await session.scalar(q)
+) -> tuple[VideoFile, bool]:
+    """Video qo'shadi; shu til va sifatda video bor bo'lsa — almashtiradi. Qaytaradi: (video, almashtirildimi)."""
+    existing = await find_video(session, movie_id=movie_id, episode_id=episode_id, lang=lang, quality=quality)
     if existing:
         existing.storage_chat_id, existing.message_id, existing.file_unique_id = chat_id, message_id, unique_id
         await session.flush()
-        return existing
+        return existing, True
     vf = VideoFile(
-        movie_id=movie_id, episode_id=episode_id, lang=lang,
+        movie_id=movie_id, episode_id=episode_id, lang=lang, quality=quality,
         storage_chat_id=chat_id, message_id=message_id, file_unique_id=unique_id,
     )
     session.add(vf)
     await session.flush()
-    return vf
+    return vf, False
 
 
-def pick_file(files: list[VideoFile], lang: str) -> VideoFile | None:
-    """Foydalanuvchi tilidagi variant, bo'lmasa birinchisi."""
-    for f in files:
-        if f.lang == lang:
-            return f
-    return files[0] if files else None
+def rank_files(files: list[VideoFile], lang: str, quality: int | None = None) -> list[VideoFile]:
+    """Bitta tildagi videolar, eng mosi birinchi. Til: so'ralgani, bo'lmasa birinchi videoning tili.
+    Sifat: so'ralgani yoki unga eng yaqini (so'ralmasa 720p). Belgilanmagan sifat 720p ga yaqin deb olinadi."""
+    if not files:
+        return []
+    ordered = sorted(files, key=lambda f: f.id)
+    if not any(f.lang == lang for f in ordered):
+        lang = ordered[0].lang
+    want = DEFAULT_QUALITY if quality is None else quality
+
+    def distance(f: VideoFile) -> int:
+        if f.quality == want:
+            return -1
+        return abs(f.quality - want) if f.quality else abs(DEFAULT_QUALITY - want) + 1
+
+    return sorted((f for f in ordered if f.lang == lang), key=distance)
 
 
 async def episode_neighbors(session: AsyncSession, episode: Episode) -> tuple[int | None, int | None]:

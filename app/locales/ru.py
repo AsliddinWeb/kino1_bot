@@ -34,6 +34,8 @@ T = {
     "card_genres": "🎭 Жанр: {v}",
     "card_duration": "⏱ Длительность: {v}",
     "card_lang": "🌐 Язык: {v}",
+    "card_quality": "🎞 Качество: {v}",
+    "quality_original": "Оригинал",
     "card_views": "👁 Просмотры: {v}",
     "card_code": "🔢 Код: <code>{v}</code>",
     "card_vip": "💎 Только для VIP",

@@ -1,5 +1,6 @@
 """Foydalanuvchiga kino/serial yuborish (karta, video, qismlar)."""
 import logging
+from collections.abc import Callable
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError
@@ -8,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Episode, Movie, User, VideoFile
 from app.keyboards.movies import (
-    LANG_LABEL, episode_nav_kb, episodes_kb, movie_langs_kb, seasons_kb, vip_buy_kb,
+    LANG_LABEL, episode_nav_kb, episodes_kb, movie_variants_kb, seasons_kb, vip_buy_kb,
 )
 from app.config import settings
 from app.locales import t
@@ -46,6 +47,9 @@ def build_card(movie: Movie, lang: str, reserve: int = 0, admin: bool = False) -
     langs = sorted({f.lang for f in (movie.files or [])})
     if langs:
         lines.append(t(lang, "card_lang", v=" / ".join(LANG_LABEL[x] for x in langs)))  # bayroq + to'liq nom
+    qualities = sorted({f.quality for f in (movie.files or []) if f.quality})
+    if qualities:
+        lines.append(t(lang, "card_quality", v=" / ".join(f"{q}p" for q in qualities)))
     if movie.vip_only:
         lines.append(t(lang, "card_vip"))
     if admin:
@@ -100,7 +104,7 @@ async def _report_missing(bot: Bot, f: VideoFile, label: str, error: Exception) 
         f"⚠️ <b>Video foydalanuvchiga yuborilmadi</b>\n🎬 {label}\n"
         f"🗄 Storage: <code>{f.storage_chat_id}</code> • post <code>{f.message_id}</code>\n"
         f"Sabab: {esc(error)}\n\nKanaldagi post o'chirilgan yoki bot kanalda admin emas. "
-        "Videoni qayta yuklang («🌐 Til varianti qo'shish») yoki «🗄 Storage kanallar → 🧪 Tekshirish»."
+        "Videoni qayta yuklang («🎞 Videolar») yoki «🗄 Storage kanallar → 🧪 Tekshirish»."
     )
     for admin_id in settings.superusers:
         try:
@@ -124,6 +128,18 @@ async def _copy_video(
         return False
 
 
+async def _send_first(
+    bot: Bot, chat_id: int, files: list[VideoFile], caption: str, protect: bool,
+    markup: Callable[[VideoFile], InlineKeyboardMarkup | None], label: str,
+) -> bool:
+    """Eng mos videoni yuboradi; u kanaldan o'chib ketgan bo'lsa, shu tildagi keyingi sifatni sinaydi."""
+    for f in files:
+        mark = f"{f.lang}, {f.quality}p" if f.quality else f.lang
+        if await _copy_video(bot, chat_id, f, caption, protect, markup(f), label=f"{label}, {mark}"):
+            return True
+    return False
+
+
 def _merge_markup(*markups: InlineKeyboardMarkup | None) -> InlineKeyboardMarkup | None:
     rows = [row for m in markups if m for row in m.inline_keyboard]
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
@@ -131,20 +147,25 @@ def _merge_markup(*markups: InlineKeyboardMarkup | None) -> InlineKeyboardMarkup
 
 async def send_movie_video(
     bot: Bot, session: AsyncSession, user: User, lang: str, chat_id: int, movie: Movie,
-    want_lang: str | None = None, extra_markup: InlineKeyboardMarkup | None = None,
+    want_lang: str | None = None, extra_markup: InlineKeyboardMarkup | None = None, want_quality: int | None = None,
 ) -> None:
-    """Kinoni BITTA xabar bilan yuboradi: video + ma'lumot (nom, yil, janr, tavsif, kod) sarlavhada."""
-    f = svc.pick_file(movie.files, want_lang or lang)
-    if f is None:
+    """Kinoni BITTA xabar bilan yuboradi: video + ma'lumot (nom, yil, janr, tavsif) sarlavhada.
+    `want_quality` — foydalanuvchi sifat tugmasini bosdi: qayta ko'rish hisoblanmaydi va reklama chiqmaydi."""
+    files = svc.rank_files(
+        movie.files, want_lang or lang, user.video_quality if want_quality is None else want_quality
+    )
+    if not files:
         await bot.send_message(chat_id, t(lang, "video_missing"))
         return
     tag = await _bot_tag(bot)
     caption = build_card(movie, lang, reserve=tg_len(tag)) + tag
-    ok = await _copy_video(
-        bot, chat_id, f, caption, protect=not user.is_vip,
-        markup=_merge_markup(movie_langs_kb(movie.id, movie.files, f.lang), extra_markup),
-        label=f"{title_for(movie, lang)} (kod {movie.code}, {f.lang})",
+    ok = await _send_first(
+        bot, chat_id, files, caption, protect=not user.is_vip,
+        markup=lambda f: _merge_markup(movie_variants_kb(movie.id, movie.files, f, lang), extra_markup),
+        label=f"{title_for(movie, lang)} (kod {movie.code})",
     )
+    if ok and want_quality is not None:
+        return
     if ok:
         await svc.register_view(session, user.id, movie.id)
         await ads.show_ad(bot, session, user, lang, chat_id, "after_movie")
@@ -200,7 +221,8 @@ async def open_code(
 
 
 async def send_episode(
-    bot: Bot, session: AsyncSession, user: User, lang: str, chat_id: int, episode: Episode, want_lang: str | None = None
+    bot: Bot, session: AsyncSession, user: User, lang: str, chat_id: int, episode: Episode, want_lang: str | None = None,
+    want_quality: int | None = None,
 ) -> bool:
     """Qismni yuboradi. VIP qulf bo'lsa False qaytaradi (xabar chiqariladi)."""
     movie = episode.season.movie
@@ -208,8 +230,10 @@ async def send_episode(
         await stats.note_vip_lock(user.id)
         await bot.send_message(chat_id, t(lang, "vip_locked"), reply_markup=vip_buy_kb(lang))
         return False
-    f = svc.pick_file(episode.files, want_lang or lang)
-    if f is None:
+    files = svc.rank_files(
+        episode.files, want_lang or lang, user.video_quality if want_quality is None else want_quality
+    )
+    if not files:
         await bot.send_message(chat_id, t(lang, "video_missing"))
         return True
     prev_id, next_id = await svc.episode_neighbors(session, episode)
@@ -217,10 +241,13 @@ async def send_episode(
         t(lang, "episode_caption", title=title_for(movie, lang), season=episode.season.number, ep=episode.number)
         + await _bot_tag(bot)
     )
-    ok = await _copy_video(
-        bot, chat_id, f, caption, protect=not user.is_vip, markup=episode_nav_kb(episode, lang, prev_id, next_id, f.lang),
-        label=f"{title_for(movie, lang)} (kod {movie.code}), {episode.season.number}-fasl {episode.number}-qism ({f.lang})",
+    ok = await _send_first(
+        bot, chat_id, files, caption, protect=not user.is_vip,
+        markup=lambda f: episode_nav_kb(episode, lang, prev_id, next_id, f),
+        label=f"{title_for(movie, lang)} (kod {movie.code}), {episode.season.number}-fasl {episode.number}-qism",
     )
+    if ok and want_quality is not None:
+        return True
     if ok:
         await svc.register_view(session, user.id, movie.id, episode.id)
         await ads.show_ad(bot, session, user, lang, chat_id, "after_movie")

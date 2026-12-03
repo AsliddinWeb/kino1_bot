@@ -129,6 +129,8 @@ Keyin Telegramda botga `/start` yozing. Superuser sifatida `/admin` ni oching.
    Asosiy kanal ishlamay qolsa, bot boshqa faol kanalga o'tadi. `🧪 Tekshirish` bot kanalda ishlay oladimi ko'rsatadi.
 5. **🎬 Kinolar** — kino/serial qo'shing. Katta videoni storage kanalga o'zingiz yuklab, postni botga forward qiling
    (qaysi storage kanaldan bo'lsa ham, qayta ko'chirilmaydi — o'sha postga bog'lanadi).
+   Ixtiyoriy: bitta kinoning bir nechta sifatini (360p–2160p) ketma-ket yuboring, sifatni bot o'zi aniqlaydi.
+   Keyin qo'shish yoki tuzatish: kino kartasi → **🎞 Videolar (til, sifat)**.
 6. **🛠 Bot sozlamalari** — aloqa `@username`, salomlashuv matni, eslatma vaqtlari.
 7. **👮 Adminlar** — kerak bo'lsa yordamchi adminlar va ruxsatlar.
 

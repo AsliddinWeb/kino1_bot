@@ -37,6 +37,8 @@ T = {
     "card_genres": "🎭 Janr: {v}",
     "card_duration": "⏱ Davomiyligi: {v}",
     "card_lang": "🌐 Til: {v}",
+    "card_quality": "🎞 Sifat: {v}",
+    "quality_original": "Asl sifat",
     "card_views": "👁 Ko'rishlar: {v}",
     "card_code": "🔢 Kod: <code>{v}</code>",
     "card_vip": "💎 Faqat VIP uchun",
