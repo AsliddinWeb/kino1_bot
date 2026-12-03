@@ -11,7 +11,7 @@ T = {
         "💎 VIP bilan: majburiy obunasiz, reklamasiz va yuklab olish imkoniyati bilan!"
     ),
     "main_menu": "🏠 Bosh menyu",
-    "ask_code": "🔎 Kino kodini yuboring (masalan: <code>1234</code>)",
+    "ask_code": "🔎 Kino kodini yuboring (masalan: <code>123</code>)",
     "coming_soon": "🚧 Bu bo'lim tez orada ishga tushadi.",
     "cancelled": "🚫 Bekor qilindi.",
     "error": "⚠️ Xatolik yuz berdi. Iltimos, keyinroq urinib ko'ring.",

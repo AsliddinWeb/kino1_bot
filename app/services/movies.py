@@ -6,14 +6,14 @@ from sqlalchemy.orm import selectinload
 
 from app.db.models import Episode, Movie, Season, VideoFile, ViewLog
 
-CODE_RANGES = ((1000, 9999), (10000, 99999), (100000, 999999))   # 4, 5, 6 xonali
+CODE_RANGES = ((100, 999), (1000, 9999), (10000, 99999), (100000, 999999))   # 3, 4, 5, 6 xonali
 FILL_LIMIT = 0.8   # diapazon shuncha to'lsa, keyingi xonali diapazonga o'tiladi
 
 
 async def new_code(session: AsyncSession) -> int:
-    """Tasodifiy, takrorlanmaydigan kino kodi (1000, 1001, ... ketma-ketligida emas).
+    """Tasodifiy, takrorlanmaydigan kino kodi (100, 101, ... ketma-ketligida emas).
 
-    Avval 4 xonali (1000–9999). Ular 80% band bo'lsa — 5 xonali, keyin 6 xonali.
+    Avval 3 xonali (100–999). Ular 80% band bo'lsa (720 ta kino) — 4 xonali, keyin 5 va 6 xonali.
     Unikallik bazadagi UNIQUE cheklov bilan ham kafolatlanadi.
     """
     for i, (lo, hi) in enumerate(CODE_RANGES):

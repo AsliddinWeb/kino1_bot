@@ -84,9 +84,9 @@ async def main():
     async with session_factory() as s:
         movie = await s.scalar(select(Movie).where(Movie.title_uz == "Test Kino"))
         files = list((await s.scalars(select(VideoFile).where(VideoFile.movie_id == movie.id))).all())
-    assert movie and 1000 <= movie.code <= 9999 and len(files) == 1 and files[0].lang == "uz", (movie, files)
+    assert movie and 100 <= movie.code <= 999 and len(files) == 1 and files[0].lang == "uz", (movie, files)
     assert movie.code == int(m_code.group(1)), f"tasdiqlashdagi kod ({m_code.group(1)}) saqlangan koddan ({movie.code}) farq qiladi"
-    print(f"   kino saqlandi: tasodifiy 4 xonali kod={movie.code} (tasdiqlashdagi bilan bir xil)")
+    print(f"   kino saqlandi: tasodifiy 3 xonali kod={movie.code} (tasdiqlashdagi bilan bir xil)")
     async with session_factory() as s:   # keyingi qadamlar aniq kod bilan yozilgan: 1000 ga o'rnatamiz
         await s.execute(update(Movie).where(Movie.id == movie.id).values(code=1000))
         await s.commit()
@@ -146,7 +146,7 @@ async def main():
     await feed(cb_update(admin, "av:save"), "serial saqlash")
     async with session_factory() as s:
         series = await s.scalar(select(Movie).where(Movie.title_uz == "Test Serial"))
-    assert series and series.type == "series" and 1000 <= series.code <= 9999 and series.code != 1000, series
+    assert series and series.type == "series" and 100 <= series.code <= 999, series
     async with session_factory() as s:
         await s.execute(update(Movie).where(Movie.id == series.id).values(code=1001))
         await s.commit()
@@ -199,30 +199,37 @@ async def main():
         left = await s.scalar(select(VideoFile).where(VideoFile.movie_id == movie.id))
         assert left is None, "video yozuvlari cascade bilan o'chmadi"
 
-    # ---- KOD GENERATORI: tasodifiy, 4 xonali, takrorlanmaydi; to'lsa 5 xonali
+    # ---- KOD GENERATORI: tasodifiy, 3 xonali, takrorlanmaydi; 80% to'lsa 4 xonali, keyin 5 xonali
     from sqlalchemy import insert
 
     from app.services import movies as msvc
-    async with session_factory() as s:
-        codes = [await msvc.new_code(s) for _ in range(300)]
-    assert all(1000 <= c <= 9999 for c in codes), "kod 4 xonali bo'lishi kerak"
-    assert len(set(codes)) > 250, "kodlar tasodifiy bo'lishi kerak (takror kam)"
-    assert codes != sorted(codes) and any(abs(b - a) != 1 for a, b in zip(codes, codes[1:])), "kodlar ketma-ket (1000, 1001...) bo'lmasligi kerak"
-    print(f"✅ 300 ta kod: hammasi 4 xonali, {len(set(codes))} tasi noyob, ketma-ket emas (masalan {codes[:5]})")
 
-    async with session_factory() as s:   # 4 xonali diapazonning 79% i band: faqat bo'sh kodlar beriladi
-        await s.execute(insert(Movie), [{"code": c, "type": "movie", "title_uz": "x"} for c in range(1100, 8200)])
+    async def fill(lo: int, hi: int) -> None:
+        async with session_factory() as s:
+            await s.execute(insert(Movie), [{"code": c, "type": "movie", "title_uz": "x"} for c in range(lo, hi)])
+            await s.commit()
+
+    async def gen(n: int) -> list[int]:
+        async with session_factory() as s:
+            return [await msvc.new_code(s) for _ in range(n)]
+
+    async with session_factory() as s:   # oldingi qadamlardan qolgan kodlar hisobni buzmasin
+        await s.execute(delete(Movie))
         await s.commit()
-    taken = set(range(1100, 8200)) | {1000, 1001}
-    async with session_factory() as s:
-        fresh = [await msvc.new_code(s) for _ in range(200)]
-    assert all(c not in taken and 1000 <= c <= 9999 for c in fresh), "band kod berildi"
-    print("✅ 79% band bo'lganda ham faqat bo'sh 4 xonali kodlar beriladi")
-    async with session_factory() as s:   # 80% dan oshdi: 5 xonali
-        await s.execute(insert(Movie), [{"code": c, "type": "movie", "title_uz": "x"} for c in range(8200, 8400)])
-        await s.commit()
-        five = [await msvc.new_code(s) for _ in range(50)]
-    assert all(10000 <= c <= 99999 for c in five), five
+    codes = await gen(300)
+    assert all(100 <= c <= 999 for c in codes), "kod 3 xonali bo'lishi kerak"
+    assert len(set(codes)) > 200, "kodlar tasodifiy bo'lishi kerak (takror kam)"
+    assert codes != sorted(codes) and any(abs(b - a) != 1 for a, b in zip(codes, codes[1:])), "kodlar ketma-ket (100, 101...) bo'lmasligi kerak"
+    print(f"✅ 300 ta kod: hammasi 3 xonali, ketma-ket emas (masalan {codes[:5]})")
+
+    await fill(100, 819)   # 719 / 900: chegaradan bitta kam
+    assert all(819 <= c <= 999 for c in await gen(200)), "band kod berildi"
+    print("✅ 719 ta kino bo'lganda ham faqat bo'sh 3 xonali kodlar beriladi")
+    await fill(819, 820)   # 720 / 900 = 80%
+    assert all(1000 <= c <= 9999 for c in await gen(100)), "4 xonaliga o'tishi kerak"
+    print("✅ 720-kinodan keyin 4 xonali kodga o'tildi")
+    await fill(1000, 8200)   # 7200 / 9000 = 80%
+    assert all(10000 <= c <= 99999 for c in await gen(50)), "5 xonaliga o'tishi kerak"
     print("✅ 4 xonali kodlar 80% to'lgach 5 xonali kodga o'tildi")
 
     # bazadagi UNIQUE cheklov
