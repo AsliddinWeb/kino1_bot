@@ -18,7 +18,7 @@ from app.handlers.admin.movies import MENU_TEXTS
 from app.locales import t
 from app.services.audit import log_action
 from app.services.bans import get_active_ban
-from app.services.lookup import resolve_user
+from app.services.lookup import PICK_TEXT, PICK_USER, not_found_text, pick_button, resolve_user
 from app.services.roles import has_permission, is_admin
 from app.services.vip import grant_days, money
 from app.states.admin import FindUser, UserMessage
@@ -36,6 +36,7 @@ def section_kb() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text=t("uz", "us_find")), KeyboardButton(text=t("uz", "us_vip"))],
+            [pick_button(PICK_USER)],
             [KeyboardButton(text=t("uz", "am_back"))],
         ],
         resize_keyboard=True,
@@ -80,11 +81,13 @@ async def find_start(message: Message, state: FSMContext) -> None:
     await state.clear()
     await state.set_state(FindUser.ref)
     await message.answer(
-        "🔎 Foydalanuvchi <b>ID</b> si, <b>@username</b> yoki undan <b>forward</b> qilingan xabarni yuboring:",
+        "🔎 Foydalanuvchi <b>ID</b> si, <b>@username</b> yoki undan <b>forward</b> qilingan xabarni yuboring.\n\n"
+        f"👇 Yoki pastdagi <b>{PICK_TEXT}</b> tugmasini bosing:",
         reply_markup=cancel_kb(),
     )
 
 
+@router.message(F.users_shared.request_id == PICK_USER)
 @router.message(FindUser.ref)
 async def find_user(message: Message, state: FSMContext, session: AsyncSession) -> None:
     if message.text and message.text.strip() in MENU_TEXTS:
@@ -92,7 +95,7 @@ async def find_user(message: Message, state: FSMContext, session: AsyncSession) 
         return await message.answer("🚫 Bekor qilindi. Tugmani qayta bosing.", reply_markup=section_kb())
     user = await resolve_user(session, message)
     if user is None:
-        return await message.answer("😕 Foydalanuvchi topilmadi (bot bazasida yo'q).", reply_markup=cancel_kb())
+        return await message.answer(not_found_text(message), reply_markup=cancel_kb())
     await state.clear()
     await show_card(message, session, user.id, message.from_user.id, edit=False)
 

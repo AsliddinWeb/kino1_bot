@@ -19,7 +19,7 @@ from app.handlers.admin.users import build_card
 from app.locales import t
 from app.services import bans
 from app.services.audit import log_action
-from app.services.lookup import resolve_user
+from app.services.lookup import PICK_BAN, PICK_TEXT, not_found_text, pick_button, resolve_user
 from app.services.roles import is_admin
 from app.states.admin import BanFlow, MassBan
 from app.utils.timefmt import fmt_dt
@@ -40,7 +40,7 @@ def section_kb() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text=t("uz", "bn_list")), KeyboardButton(text=t("uz", "bn_add"))],
-            [KeyboardButton(text=t("uz", "bn_mass"))],
+            [KeyboardButton(text=t("uz", "bn_mass")), pick_button(PICK_BAN)],
             [KeyboardButton(text=t("uz", "am_back"))],
         ],
         resize_keyboard=True,
@@ -163,10 +163,13 @@ async def add_start(message: Message, state: FSMContext) -> None:
     await state.clear()
     await state.set_state(BanFlow.target)
     await message.answer(
-        "🚫 Kimni banlaymiz? <b>ID</b>, <b>@username</b> yoki forward qilingan xabarni yuboring:", reply_markup=cancel_kb()
+        "🚫 Kimni banlaymiz? <b>ID</b>, <b>@username</b> yoki forward qilingan xabarni yuboring.\n\n"
+        f"👇 Yoki pastdagi <b>{PICK_TEXT}</b> tugmasini bosing:",
+        reply_markup=cancel_kb(),
     )
 
 
+@router.message(F.users_shared.request_id == PICK_BAN)
 @router.message(BanFlow.target)
 async def add_target(message: Message, state: FSMContext, session: AsyncSession) -> None:
     if message.text and message.text.strip() in MENU_TEXTS:
@@ -174,7 +177,7 @@ async def add_target(message: Message, state: FSMContext, session: AsyncSession)
         return await message.answer("🚫 Bekor qilindi. Tugmani qayta bosing.", reply_markup=section_kb())
     user = await resolve_user(session, message, create_stub=True)
     if user is None:
-        return await message.answer("😕 Topilmadi. ID raqamini yuboring.", reply_markup=cancel_kb())
+        return await message.answer(not_found_text(message), reply_markup=cancel_kb())
     if err := await _guard(session, user.id):
         return await message.answer(err, reply_markup=cancel_kb())
     await message.answer(f"🚫 <code>{user.id}</code> ni qancha muddatga banlaymiz?", reply_markup=duration_kb(user.id))

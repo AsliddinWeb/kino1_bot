@@ -16,7 +16,7 @@ from app.filters import IsSuperuser, text_is
 from app.handlers.admin.movies import MENU_TEXTS
 from app.locales import t
 from app.services.audit import log_action
-from app.services.lookup import resolve_user
+from app.services.lookup import PICK_ADMIN, PICK_TEXT, not_found_text, pick_button, resolve_user
 from app.services.roles import PERMISSIONS, get_permissions, is_superuser
 from app.states.admin import AddAdmin
 from app.utils.text import esc
@@ -30,6 +30,7 @@ def section_kb() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text=t("uz", "ax_add")), KeyboardButton(text=t("uz", "ax_list"))],
+            [pick_button(PICK_ADMIN)],
             [KeyboardButton(text=t("uz", "am_back"))],
         ],
         resize_keyboard=True,
@@ -191,11 +192,13 @@ async def add_start(message: Message, state: FSMContext) -> None:
     await state.clear()
     await state.set_state(AddAdmin.ref)
     await message.answer(
-        "👮 Yangi adminning <b>ID</b> si, <b>@username</b> yoki undan <b>forward</b> qilingan xabarni yuboring:",
+        "👮 Yangi adminning <b>ID</b> si, <b>@username</b> yoki undan <b>forward</b> qilingan xabarni yuboring.\n\n"
+        f"👇 Yoki pastdagi <b>{PICK_TEXT}</b> tugmasini bosing:",
         reply_markup=cancel_kb(),
     )
 
 
+@router.message(F.users_shared.request_id == PICK_ADMIN)
 @router.message(AddAdmin.ref)
 async def add_admin(message: Message, state: FSMContext, session: AsyncSession) -> None:
     if message.text and message.text.strip() in MENU_TEXTS:
@@ -203,7 +206,7 @@ async def add_admin(message: Message, state: FSMContext, session: AsyncSession) 
         return await message.answer("🚫 Bekor qilindi. Tugmani qayta bosing.", reply_markup=section_kb())
     user = await resolve_user(session, message, create_stub=True)
     if user is None:
-        return await message.answer("😕 Topilmadi. ID raqamini yuboring (yoki u botga /start bosgan bo'lsin).", reply_markup=cancel_kb())
+        return await message.answer(not_found_text(message), reply_markup=cancel_kb())
     if is_superuser(user.id):
         await state.clear()
         return await message.answer("ℹ️ Bu foydalanuvchi allaqachon superuser.", reply_markup=section_kb())

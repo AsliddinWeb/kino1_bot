@@ -8,7 +8,9 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 from aiogram import Bot
-from aiogram.types import Chat, Message, MessageOriginUser, Update, User as TgUser
+from aiogram.types import (
+    Chat, Message, MessageOriginHiddenUser, MessageOriginUser, SharedUser, Update, User as TgUser, UsersShared,
+)
 from aiohttp.test_utils import TestClient, TestServer
 from redis.asyncio import Redis
 from sqlalchemy import delete, select, update
@@ -26,7 +28,7 @@ from tests import smoke
 from tests.smoke import SENT, FakeSession, cb_update, msg_update
 
 SUPER = next(iter(settings.superusers))
-IDS = {n: 333000000 + i for i, n in enumerate(["u1", "u2", "vip", "adm", "victim", "other", "stub", "fwd"])}
+IDS = {n: 333000000 + i for i, n in enumerate(["u1", "u2", "vip", "adm", "victim", "other", "stub", "fwd", "pick"])}
 STORAGE = settings.storage_channels[0]
 
 
@@ -48,6 +50,35 @@ def forward_user_update(admin_id: int, target_id: int) -> Update:
             from_user=TgUser(id=admin_id, is_bot=False, first_name="A"), text="salom",
             forward_origin=MessageOriginUser(
                 type="user", date=now, sender_user=TgUser(id=target_id, is_bot=False, first_name="Fwd")
+            ),
+        ),
+    )
+
+
+def hidden_forward_update(admin_id: int, text: str) -> Update:
+    """Yuboruvchi maxfiylik sozlamasida akkauntini yashirgan: ID kelmaydi, faqat ism."""
+    smoke._mid += 1
+    now = datetime.now(timezone.utc)
+    return Update(
+        update_id=smoke._mid,
+        message=Message(
+            message_id=smoke._mid, date=now, chat=Chat(id=admin_id, type="private"),
+            from_user=TgUser(id=admin_id, is_bot=False, first_name="A"), text=text,
+            forward_origin=MessageOriginHiddenUser(type="hidden_user", date=now, sender_user_name="Yashirin"),
+        ),
+    )
+
+
+def pick_update(admin_id: int, target_id: int, request_id: int) -> Update:
+    """«Telegramdan tanlash» tugmasi orqali tanlangan odam."""
+    smoke._mid += 1
+    return Update(
+        update_id=smoke._mid,
+        message=Message(
+            message_id=smoke._mid, date=datetime.now(timezone.utc), chat=Chat(id=admin_id, type="private"),
+            from_user=TgUser(id=admin_id, is_bot=False, first_name="A"),
+            users_shared=UsersShared(
+                request_id=request_id, users=[SharedUser(user_id=target_id, first_name="Tanlangan", username="tanlangan_u")]
             ),
         ),
     )
@@ -248,6 +279,19 @@ async def main():
     await feed(forward_user_update(SUPER, IDS["other"]), "forward orqali")
     assert any(f"{IDS['other']}" in x for x in texts()), SENT
 
+    # forward'da akkaunt yashirin: tushunarli izoh, xabar matni esa username/ID deb o'qilmaydi
+    await feed(msg_update(SUPER, "🔎 Foydalanuvchini topish"), "topish", quiet=True)
+    for body in ("salom", "user_victim", str(IDS["victim"])):
+        await feed(hidden_forward_update(SUPER, body), f"yashirin forward ({body})")
+        assert any("akkauntini yashirgan" in x for x in texts()) and not any("Oxirgi faollik" in x for x in texts()), SENT
+    await feed(pick_update(SUPER, IDS["other"], 1), "tanlash tugmasi → karta")
+    assert any(f"{IDS['other']}" in x and "Oxirgi faollik" in x for x in texts()), SENT
+    await feed(msg_update(SUPER, "👤 Foydalanuvchilar"), "bo'lim", quiet=True)
+    kb = [d for n, d in SENT if n == "SendMessage"][-1]["reply_markup"]["keyboard"]
+    assert any((b.get("request_users") or {}).get("request_id") == 1 for row in kb for b in row), kb
+    await feed(pick_update(SUPER, IDS["pick"], 1), "tanlandi, lekin botda yo'q")
+    assert any("topilmadi" in x for x in texts()) and await get(User, User.id == IDS["pick"]) is None, SENT
+
     # ================= BAN
     print("--- ban")
     await feed(msg_update(SUPER, "🚫 Banlar"), "banlar bo'limi")
@@ -286,6 +330,11 @@ async def main():
     assert any("Adminni ban qilib bo'lmaydi" in x for x in texts()), SENT
     await feed(msg_update(SUPER, "/cancel"), "bekor", quiet=True)
 
+    await feed(pick_update(SUPER, IDS["fwd"], 3), "ban: tanlash tugmasi")
+    assert any("qancha muddatga" in x and f"{IDS['fwd']}" in x for x in texts()), SENT
+    await feed(pick_update(SUPER, SUPER, 3), "ban: superuser tanlandi")
+    assert any("Adminni ban qilib bo'lmaydi" in x for x in texts()), SENT
+
     # ommaviy ban
     await feed(msg_update(SUPER, "🚫 Ommaviy ban"), "ommaviy ban", quiet=True)
     await feed(msg_update(SUPER, f"{IDS['u1']}, {IDS['u2']}\n{SUPER}\n555000999111"), "IDlar")
@@ -302,6 +351,16 @@ async def main():
     await feed(msg_update(SUPER, str(IDS["adm"])), "admin qo'shildi")
     assert await get(Admin, Admin.id == IDS["adm"]) is not None
     assert any(n == "SendMessage" and d["chat_id"] == IDS["adm"] and "admin qilindingiz" in d["text"] for n, d in SENT), SENT
+
+    # yashirin forward bilan begona odam admin bo'lib qolmasin; tanlash tugmasi bilan qo'shiladi
+    await feed(msg_update(SUPER, "➕ Admin qo'shish"), "admin qo'shish", quiet=True)
+    await feed(hidden_forward_update(SUPER, "user_victim"), "admin: yashirin forward")
+    assert any("akkauntini yashirgan" in x for x in texts()) and await get(Admin, Admin.id == IDS["victim"]) is None, SENT
+    await feed(pick_update(SUPER, IDS["pick"], 2), "admin: tanlash tugmasi")
+    picked = await get(User, User.id == IDS["pick"])
+    assert await get(Admin, Admin.id == IDS["pick"]) and picked.username == "tanlangan_u" and picked.full_name == "Tanlangan", SENT
+    await feed(pick_update(IDS["adm"], IDS["other"], 2), "oddiy admin tanlash yubordi", quiet=True)
+    assert await get(Admin, Admin.id == IDS["other"]) is None, "oddiy admin admin qo'shib yubordi!"
 
     # ruxsatsiz admin: faqat «foydalanuvchi menyusi» tugmasi
     await feed(msg_update(IDS["adm"], "/admin"), "yangi admin /admin (ruxsatsiz)")
